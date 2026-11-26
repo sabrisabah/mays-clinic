@@ -184,16 +184,32 @@ async function searchPatients() {
 }
 document.getElementById("searchBox").addEventListener("keydown", (e) => { if (e.key === "Enter") searchPatients(); });
 
-function selectPatient(p) {
+function selectPatient(p, forcedType) {
   selectedPatient = p;
   document.getElementById("step1").style.display = "none";
   document.getElementById("afterPatient").style.display = "block";
   renderSelectedPatientCard();
   document.getElementById("languageSelect").value = p.preferred_language || "ar";
-  document.getElementById("reminderTypeSelect").value = p.upcoming_appointment ? "appointment" : "";
+  const typeSel = document.getElementById("reminderTypeSelect");
+  typeSel.value = forcedType || (p.upcoming_appointment ? "appointment" : "");
   markStep(2);
-  if (p.upcoming_appointment) onTypeOrLangChange();
+  if (typeSel.value) onTypeOrLangChange();
 }
+
+// Opened from a reminder center row ("إرسال تذكير"): preselect that patient
+// and reminder type so the template fields fill in automatically.
+(async function preselectFromUrl() {
+  const qs = new URLSearchParams(location.search);
+  const pid = qs.get("patient_id");
+  if (!pid || !/^\d+$/.test(pid)) return;
+  const type = ["appointment", "dose", "followup", "visit", "test", "custom_admin"].includes(qs.get("type")) ? qs.get("type") : "";
+  try {
+    const results = await apiFetch(`/api/reminders/patients/search?patient_id=${pid}`);
+    if (results && results.length) selectPatient(results[0], type);
+  } catch (err) {
+    showMsg(msgEl, err.message, "error");
+  }
+})();
 
 function renderSelectedPatientCard() {
   const p = selectedPatient;
@@ -201,7 +217,7 @@ function renderSelectedPatientCard() {
     <div class="item"><span class="k">المريض</span>${escapeHtml(p.full_name)}</div>
     <div class="item"><span class="k">WhatsApp</span>${escapeHtml(p.phone_masked || "⚠ غير مسجل")}</div>
     <div class="item"><span class="k">اللغة المفضلة</span>${escapeHtml(p.preferred_language === "en" ? "English" : p.preferred_language === "ckb" ? "کوردیی ناوەندی" : "العربية")}</div>
-    <div class="item"><span class="k">الموعد القادم</span>${p.upcoming_appointment ? fmtDate(p.upcoming_appointment) : "لا يوجد"}</div>
+    <div class="item"><span class="k">الموعد القادم</span>${p.upcoming_appointment ? fmtApptDateTime(p.upcoming_appointment, true) : "لا يوجد"}</div>
     <div class="item"><span class="k">الطبيب</span>${escapeHtml(p.doctor_name || "-")}</div>
   `;
 }
@@ -262,7 +278,8 @@ function renderDynamicFields() {
   const fields = currentTemplate.fields_config.slice().sort((a, b) => a.display_order - b.display_order);
   const wrap = document.getElementById("dynamicFields");
   wrap.innerHTML = fields.map((f) => {
-    const autoVal = f.auto_fill_source ? (autoFillValues[f.auto_fill_source] || "") : (f.default_value || "");
+    const rawVal = f.auto_fill_source ? (autoFillValues[f.auto_fill_source] || "") : (f.default_value || "");
+    const autoVal = toInputValue(f, rawVal);
     const inputType = f.field_type === "date" ? "date" : f.field_type === "time" ? "time" : f.field_type === "number" ? "number" : "text";
     const disabledAttr = f.editable ? "" : "disabled";
     const requiredMark = f.required ? " *" : "";
@@ -302,11 +319,52 @@ function onFieldInput(input) {
   requestPreviewDebounced();
 }
 
+// Auto-fill sends dates as "27-Nov-2026" and times as "04:14 PM" (the
+// wording used in the message), but <input type=date|time> only accepts
+// "2026-11-27" / "16:14" and silently stays empty otherwise — which left
+// the required date/time blank and blocked preview + send. Convert in for
+// the inputs, and back out again so the message wording is unchanged.
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function toInputValue(f, v) {
+  v = String(v || "").trim();
+  if (!v) return "";
+  if (f.field_type === "date") {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    const m = v.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
+    if (!m) return "";
+    const mi = MONTHS.indexOf(m[2].charAt(0).toUpperCase() + m[2].slice(1).toLowerCase());
+    return mi < 0 ? "" : `${m[3]}-${String(mi + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  }
+  if (f.field_type === "time") {
+    if (/^\d{2}:\d{2}$/.test(v)) return v;
+    const m = v.match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])$/);
+    if (!m) return "";
+    let h = parseInt(m[1], 10) % 12;
+    if (/p/i.test(m[3])) h += 12;
+    return `${String(h).padStart(2, "0")}:${m[2]}`;
+  }
+  return v;
+}
+function fromInputValue(f, v) {
+  if (!v) return "";
+  if (f.field_type === "date") {
+    const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? `${m[3]}-${MONTHS[parseInt(m[2], 10) - 1]}-${m[1]}` : v;
+  }
+  if (f.field_type === "time") {
+    const m = v.match(/^(\d{2}):(\d{2})/);
+    if (!m) return v;
+    const h = parseInt(m[1], 10);
+    return `${String(h % 12 || 12).padStart(2, "0")}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+  }
+  return v;
+}
+
 function collectFieldValues() {
   const values = {};
   currentTemplate.fields_config.forEach((f) => {
     const input = document.getElementById(`fld_${f.variable_name}`);
-    values[f.variable_name] = input ? input.value : "";
+    values[f.variable_name] = input ? fromInputValue(f, input.value) : "";
   });
   return values;
 }

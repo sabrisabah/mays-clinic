@@ -114,7 +114,7 @@ async function load() {
                 <td>${fmtApptDateTime(a.date)}</td>
                 <td>${escapeHtml(a.phone_masked)}</td>
                 <td>${a.reminder_sent_today ? '<span class="badge green">تم الإرسال اليوم ✓</span>' : '<span class="badge gray">لم يُرسل بعد</span>'}</td>
-                <td><a class="btn small" href="new.html">إرسال تذكير</a></td>
+                <td><a class="btn small" href="new.html?patient_id=${a.patient_id}&type=appointment">إرسال تذكير</a></td>
               </tr>`).join("")}
           </tbody>
         </table>`;
@@ -135,7 +135,7 @@ async function load() {
                 <td>${fmtDateTime(d.date)}</td>
                 <td>${escapeHtml(d.phone_masked)}</td>
                 <td>${d.reminder_sent_today ? '<span class="badge green">تم الإرسال اليوم ✓</span>' : '<span class="badge gray">لم يُرسل بعد</span>'}</td>
-                <td><a class="btn small" href="new.html">إرسال تذكير</a></td>
+                <td><a class="btn small" href="new.html?patient_id=${d.patient_id}&type=dose">إرسال تذكير</a></td>
               </tr>`).join("")}
           </tbody>
         </table>`;

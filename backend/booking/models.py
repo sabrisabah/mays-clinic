@@ -28,6 +28,13 @@ class _PrivateStorage(LazyObject):
 
 private_storage = _PrivateStorage()
 
+
+def get_private_storage():
+    # Referenced as a callable so migrations record this function, not a
+    # FileSystemStorage frozen with whatever PRIVATE_MEDIA_ROOT was set on
+    # the machine that generated them.
+    return private_storage
+
 TRACKING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
 
 
@@ -122,7 +129,7 @@ class BookingRequest(models.Model):
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
     payment_status = models.CharField(max_length=20, choices=PAYMENT_CHOICES, db_index=True)
     fee_iqd = models.PositiveIntegerField(default=0, help_text="الكشفية المعروضة للمريض وقت الطلب (للأونلاين فقط)")
-    payment_proof = models.FileField(upload_to=proof_upload_to, storage=private_storage, null=True, blank=True)
+    payment_proof = models.FileField(upload_to=proof_upload_to, storage=get_private_storage, null=True, blank=True)
     payment_proof_uploaded_at = models.DateTimeField(null=True, blank=True)
     payment_verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     payment_verified_at = models.DateTimeField(null=True, blank=True)

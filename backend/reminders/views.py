@@ -123,7 +123,11 @@ class ReminderPatientSearchView(APIView):
         _require(can_view_reminders, request)
         search = (request.query_params.get("q") or "").strip()
         qs = Patient.objects.select_related("user", "assessment")
-        if search:
+        # Direct pick from the reminder center's "إرسال تذكير" buttons.
+        patient_id = request.query_params.get("patient_id")
+        if patient_id:
+            qs = qs.filter(id=patient_id) if str(patient_id).isdigit() else qs.none()
+        elif search:
             # Spec §2: search by name, patient ID (file number), phone, or
             # "appointment number" — this app has no separate appointment
             # numbering system, so file_number doubles as that reference.
