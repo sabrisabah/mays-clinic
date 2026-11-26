@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>تفاصيل طلب الحجز — عيادة دكتورة ميس الربيعي</title>
+<link rel="stylesheet" href="../fonts/cairo/cairo.css">
+<link rel="stylesheet" href="../css/style.css">
+<link rel="stylesheet" href="../css/booking-staff.css">
+</head>
+<body class="bk">
+  <div class="topbar">
+    <div class="brand"><img src="../images/logo.png" alt="شعار عيادة دكتورة ميس الربيعي"> تفاصيل طلب الحجز</div>
+    <nav>
+      <span id="bookingBell"></span>
+      <a href="bookings.html">↩ كل الطلبات</a>
+      <span class="user-chip" id="userChip">...</span>
+      <button class="link" onclick="Auth.logout()">خروج</button>
+    </nav>
+  </div>
+
+  <div class="container">
+    <div id="pageMsg" class="msg" style="display:none"></div>
+    <div id="root"><div class="empty-state">جارٍ التحميل…</div></div>
+  </div>
+
+<script src="../js/api.js"></script>
+<script src="../js/booking-notify.js"></script>
+<script>
+if (!requireRole(["secretary", "doctor"])) { throw new Error("redirect"); }
+refreshUserChip("userChip", Auth.getName());
+BookingBell.mount("bookingBell", "");
+
+const RID = new URLSearchParams(location.search).get("id");
+const esc = (s) => { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; };
+const payBadge = { not_required: "gray", awaiting_payment: "orange", proof_uploaded: "gold", verified: "green" };
+const stBadge = { pending: "blue", confirmed: "green", cancelled: "gray" };
+const GOVS = ["بغداد","البصرة","نينوى","أربيل","النجف","كربلاء","بابل","الأنبار","ديالى","ذي قار","السليمانية","صلاح الدين","كركوك","واسط","ميسان","المثنى","القادسية","دهوك","حلبجة","خارج العراق"];
+const ACTIONS = { created: "إنشاء الطلب", opened: "فتح الطلب", edited: "تعديل البيانات", payment_verified: "تحقق من الدفع", payment_unverified: "تراجع عن التحقق",
+  proof_uploaded: "رفع إثبات", patient_linked: "ربط بمريض", patient_unlinked: "فك الربط", patient_created: "إنشاء ملف مريض", confirmed: "تأكيد الموعد",
+  rescheduled: "تعديل الموعد", cancelled: "إلغاء", note: "ملاحظة", whatsapp_link_opened: "واتساب يدوي" };
+let R = null, proofUrl = null;
+
+function fmtDT(iso) { return iso ? new Date(iso).toLocaleString("ar-IQ", { timeZone: "Asia/Baghdad", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-"; }
+function localPhone(p) { return p && p.startsWith("+964") ? "0" + p.slice(4) : (p || ""); }
+function waDigits(p) { return (p || "").replace(/\D/g, ""); }
+function flash(text, type) { const m = document.getElementById("pageMsg"); showMsg(m, text, type || "success"); window.scrollTo({ top: 0, behavior: "smooth" }); if (type !== "error") setTimeout(() => hideMsg(m), 4000); }
+
+async function act(action, body, okText) {
+  try {
+    R = await apiFetch(`/api/booking/staff/requests/${RID}/action`, { method: "POST", body: JSON.stringify(Object.assign({ action }, body || {})) });
+    render();
+    if (okText) flash(okText);
+    return true;
+  } catch (e) { flash(e.message, "error"); return false; }
+}
+
+async function load() {
+  if (!RID) { document.getElementById("root").innerHTML = `<div class="msg error">لم يتم تحديد الطلب</div>`; return; }
+  try {
+    R = await apiFetch(`/api/booking/staff/requests/${RID}`);
+    render();
+    BookingBell.refresh();
+  } catch (e) { document.getElementById("root").innerHTML = `<div class="msg error">${esc(e.message)}</div>`; }
+}
+
+async function loadProof() {
+  const box = document.getElementById("proofBox");
+  if (!box || !R.has_proof) return;
+  try {
+    const res = await fetch(API_BASE + `/api/booking/staff/requests/${RID}/proof`, { headers: { Authorization: "Bearer " + Auth.getToken() }, cache: "no-store" });
+    if (!res.ok) throw new Error("تعذر تحميل صورة الإثبات");
+    const blob = await res.blob();
+    if (proofUrl) URL.revokeObjectURL(proofUrl);
+    proofUrl = URL.createObjectURL(blob);
+    box.innerHTML = `<img src="${proofUrl}" alt="إثبات الدفع"><div class="bk-actions"><a class="btn small secondary" href="${proofUrl}" target="_blank" rel="noopener">فتح بحجم كامل</a></div>`;
+  } catch (e) { box.innerHTML = `<div class="msg error">${esc(e.message)}</div>`; }
+}
+
+function render() {
+  const r = R, online = r.visit_type === "online", cancelled = r.status === "cancelled", confirmed = r.status === "confirmed";
+  const payOk = !online || r.payment_status === "verified";
+  const canConfirm = !cancelled && !confirmed && r.patient && payOk;
+  const blockers = [];
+  if (!r.patient) blockers.push("اربطي الطلب بملف مريض أو أنشئي ملفاً جديداً");
+  if (online && r.payment_status !== "verified") blockers.push("سجّلي التحقق من استلام الكشفية أولاً (أونلاين)");
+
+  document.getElementById("root").innerHTML = `
+  <div class="bk-card bk-hero">
+    <div>
+      <h2>${esc(r.full_name)}</h2>
+      <div class="hint">رقم المتابعة: <strong class="ltr">${esc(r.tracking_code)}</strong> — وصل ${fmtDT(r.created_at)}</div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <span class="bk-type ${r.visit_type}">${online ? "💻" : "🏥"} ${esc(r.visit_type_label)}</span>
+      <span class="badge ${stBadge[r.status]}">${esc(r.status_label)}</span>
+      <span class="badge ${payBadge[r.payment_status]}">${esc(r.payment_status_label)}</span>
+    </div>
+  </div>
+
+  <div class="bk-detail">
+    <div>
+      <div class="bk-card">
+        <h3>👤 بيانات الطلب</h3>
+        <div id="viewData" class="bk-kv">
+          <div><span class="k">الاسم الكامل</span>${esc(r.full_name)}</div>
+          <div><span class="k">العمر</span>${esc(r.age)} سنة</div>
+          <div><span class="k">الهاتف / واتساب</span><span class="ltr">${esc(localPhone(r.phone))}</span></div>
+          <div><span class="k">السكن</span>${esc(r.governorate)} — ${esc(r.area)}</div>
+          <div><span class="k">التاريخ المطلوب (الأصلي)</span>${esc(r.requested_date)}</div>
+          <div><span class="k">الموافقة</span>${r.consent_given ? "✓ وافق " + fmtDT(r.consent_at) : "—"}</div>
+          <div style="grid-column:1/-1"><span class="k">ملاحظات ترتيب الموعد</span>${r.notes ? esc(r.notes) : "—"}</div>
+        </div>
+        ${cancelled ? "" : `<div class="bk-actions">
+          <button class="btn small secondary" onclick="toggleEdit()">✏️ إكمال / تعديل البيانات</button>
+          <a class="btn small wa" href="https://wa.me/${waDigits(r.phone)}?text=${encodeURIComponent(`مرحباً ${r.full_name} 🌿\nنتواصل معكم من عيادة الدكتورة ميس بخصوص طلب الحجز رقم ${r.tracking_code}.`)}" target="_blank" rel="noopener" onclick="act('whatsapp_opened')">💬 تواصل عبر واتساب</a>
+          <a class="btn small secondary" href="tel:${esc(localPhone(r.phone))}">📞 اتصال</a>
+        </div>`}
+        <form id="editForm" style="display:none; margin-top:12px;" onsubmit="saveEdit(event)">
+          <div class="bk-form-grid">
+            <div class="form-group"><label>الاسم الكامل</label><input name="full_name" value="${esc(r.full_name)}" required></div>
+            <div class="form-group"><label>العمر</label><input name="age" inputmode="numeric" value="${esc(r.age)}" required></div>
+            <div class="form-group"><label>الهاتف</label><input name="phone" dir="ltr" value="${esc(localPhone(r.phone))}" required></div>
+            <div class="form-group"><label>المحافظة</label><select name="governorate">${GOVS.map((g) => `<option ${g === r.governorate ? "selected" : ""}>${g}</option>`).join("")}</select></div>
+            <div class="form-group"><label>المنطقة</label><input name="area" value="${esc(r.area)}" required></div>
+          </div>
+          <div class="form-group"><label>الملاحظات</label><textarea name="notes" rows="2">${esc(r.notes)}</textarea></div>
+          <div class="bk-actions"><button class="btn small">حفظ التعديلات</button><button type="button" class="btn small secondary" onclick="toggleEdit()">إلغاء</button></div>
+        </form>
+      </div>
+
+      ${online ? `
+      <div class="bk-card gold">
+        <h3>💳 الدفع — كشفية الأونلاين</h3>
+        <div class="bk-kv">
+          <div><span class="k">المبلغ المعروض للمريض</span>${Number(r.fee_iqd).toLocaleString("en-US")} د.ع</div>
+          <div><span class="k">حالة الدفع</span><span class="badge ${payBadge[r.payment_status]}">${esc(r.payment_status_label)}</span></div>
+          ${r.payment_verified_at ? `<div style="grid-column:1/-1"><span class="k">تحقق من الدفع</span>${esc(r.payment_verified_by || "")} — ${fmtDT(r.payment_verified_at)}</div>` : ""}
+        </div>
+        <h4 style="margin:14px 0 6px; color:#174c3b;">صورة إثبات الدفع</h4>
+        <div id="proofBox" class="bk-proof">${r.has_proof ? "جارٍ تحميل الصورة…" : `<div class="hint">لم يُرفق المريض إثباتاً بعد.</div>`}</div>
+        <div class="bk-warn">رفع صورة الإثبات لا يعني استلام المبلغ — تحققي من وصول المبلغ فعلياً قبل التسجيل.</div>
+        ${cancelled ? "" : r.payment_status === "verified"
+          ? (confirmed ? "" : `<div class="bk-actions"><button class="btn small secondary" onclick="if(confirm('التراجع عن تسجيل التحقق من الدفع؟')) act('unverify_payment', {}, 'تم التراجع')">تراجع عن التحقق</button></div>`)
+          : `<div class="bk-actions"><button class="btn gold" onclick="if(confirm('هل تأكدتِ من استلام ${Number(r.fee_iqd).toLocaleString('en-US')} دينار فعلياً؟')) act('verify_payment', {}, 'تم تسجيل التحقق من استلام الكشفية')">✓ تسجيل التحقق من استلام الكشفية</button></div>`}
+      </div>` : ""}
+
+      <div class="bk-card">
+        <h3>🗂️ ملف المريض</h3>
+        ${r.patient ? `
+          <div class="bk-ok">مرتبط بالملف <strong>${esc(r.patient.file_number)}</strong> — ${esc(r.patient.full_name)} (<span class="ltr">${esc(r.patient.phone || "")}</span>)</div>
+          <div class="bk-actions">
+            <a class="btn small secondary" href="../doctor/patient.html?id=${r.patient.patient_id}">فتح الملف</a>
+            ${!confirmed && !cancelled ? `<button class="btn small secondary" onclick="act('unlink_patient', {}, 'تم فك الربط')">تغيير المريض</button>` : ""}
+          </div>`
+        : cancelled ? `<div class="hint">الطلب ملغى.</div>` : `
+          <p class="hint" style="margin-top:0">سجلات محتملة حسب الهاتف والاسم — اختاري المريض الصحيح بنفسك؛ لا يتم الدمج تلقائياً.</p>
+          <div style="display:flex; gap:8px; margin-bottom:10px;"><input id="candQ" placeholder="بحث يدوي: اسم، رقم ملف، هاتف، بطاقة موحدة"><button class="btn small secondary" onclick="loadCandidates()">بحث</button></div>
+          <div id="candWrap"><div class="hint">جارٍ البحث…</div></div>
+          <div class="bk-actions"><button class="btn small" onclick="toggleCreate()">+ إنشاء ملف مريض جديد</button></div>
+          <form id="createForm" style="display:none; margin-top:12px;" onsubmit="createPatient(event)">
+            <p class="hint">نفس قواعد صفحة تسجيل مريض جديد. أكملي الحقول الناقصة بعد التواصل مع المريض.</p>
+            <div class="bk-form-grid">
+              <div class="form-group"><label>الاسم *</label><input name="name_first" value="${esc(r.full_name.split(" ")[0] || "")}" required maxlength="50"></div>
+              <div class="form-group"><label>اسم الأب *</label><input name="name_father" value="${esc(r.full_name.split(" ")[1] || "")}" required maxlength="50"></div>
+              <div class="form-group"><label>اسم الجد</label><input name="name_grandfather" value="${esc(r.full_name.split(" ").slice(2).join(" "))}" maxlength="50"></div>
+              <div class="form-group"><label>رقم البطاقة الموحدة *</label><input name="national_id" inputmode="numeric" required></div>
+              <div class="form-group"><label>الجنس *</label><select name="gender" required><option value="">اختر</option><option>أنثى</option><option>ذكر</option></select></div>
+              <div class="form-group"><label>العمر *</label><input name="age" inputmode="numeric" value="${esc(r.age)}" required></div>
+              <div class="form-group"><label>الهاتف (لتسجيل دخول المريض) *</label><input name="phone" dir="ltr" value="${esc(localPhone(r.phone))}" required></div>
+              <div class="form-group"><label>كلمة مرور رقمية للمريض *</label><input name="password" inputmode="numeric" pattern="[0-9]{4,}" required></div>
+            </div>
+            <div class="form-group"><label>العنوان</label><input name="address" value="${esc(r.governorate + " — " + r.area)}"></div>
+            <div class="bk-actions"><button class="btn small">إنشاء الملف وربطه بالطلب</button></div>
+          </form>`}
+      </div>
+    </div>
+
+    <div>
+      <div class="bk-card">
+        <h3>📅 الموعد النهائي</h3>
+        ${confirmed ? `
+          <div class="bk-ok">✓ الموعد مؤكد: <strong>${esc(r.appointment_date)}</strong> الساعة <strong class="ltr">${esc(r.appointment_time)}</strong> بتوقيت العراق<br><span class="hint">أكدته ${esc(r.confirmed_by || "")} — ${fmtDT(r.confirmed_at)}</span></div>
+          <div class="bk-actions">
+            <a class="btn wa" href="${waReminderLink()}" target="_blank" rel="noopener" onclick="act('whatsapp_opened')">💬 فتح رسالة تذكير جاهزة في واتساب</a>
+            <a class="btn small secondary" href="../reminders/new.html">📨 مركز تذكيرات WhatsApp</a>
+          </div>
+          <p class="hint">فتح واتساب يجهّز الرسالة فقط؛ لا تُعتبر مُرسلة حتى تضغطي إرسال داخل واتساب.</p>
+          <details style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:#174c3b;">تعديل الموعد</summary>
+            ${apptForm("reschedule", r.appointment_date, r.appointment_time)}
+          </details>`
+        : cancelled ? `<div class="hint">الطلب ملغى${r.cancel_reason ? ": " + esc(r.cancel_reason) : ""}.</div>`
+        : `
+          <p class="hint" style="margin-top:0">التاريخ المطلوب من المريض: <strong>${esc(r.requested_date)}</strong> — حددي الموعد النهائي والساعة بتوقيت العراق.</p>
+          ${blockers.length ? `<div class="bk-warn">قبل التأكيد: ${blockers.map(esc).join(" — ")}</div>` : ""}
+          ${apptForm("confirm", r.requested_date >= todayBaghdad() ? r.requested_date : todayBaghdad(), "", !canConfirm)}`}
+      </div>
+
+      ${cancelled ? "" : `
+      <div class="bk-card">
+        <h3>🚫 إلغاء الطلب</h3>
+        <div class="form-group"><input id="cancelReason" placeholder="سبب الإلغاء (اختياري)"></div>
+        <button class="btn small danger" onclick="if(confirm('${confirmed ? "سيتم إلغاء الطلب والموعد المرتبط به. متابعة؟" : "إلغاء هذا الطلب؟"}')) act('cancel', {reason: document.getElementById('cancelReason').value}, 'تم إلغاء الطلب')">إلغاء الطلب</button>
+      </div>`}
+
+      <div class="bk-card">
+        <h3>📝 سجل المتابعة والتغييرات</h3>
+        <div style="display:flex; gap:8px; margin-bottom:10px;"><input id="noteText" placeholder="إضافة ملاحظة متابعة" maxlength="500"><button class="btn small secondary" onclick="addNote()">إضافة</button></div>
+        <ul class="bk-timeline">${r.events.slice().reverse().map((e) => `<li><strong>${esc(ACTIONS[e.action] || e.action)}</strong>${e.detail ? " — " + esc(e.detail) : ""}<div class="t">${fmtDT(e.created_at)}${e.actor ? " · " + esc(e.actor) : ""}</div></li>`).join("")}</ul>
+      </div>
+    </div>
+  </div>`;
+  if (online) loadProof();
+  if (!r.patient && !cancelled) loadCandidates();
+}
+
+function todayBaghdad() { return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Baghdad" }); }
+function apptForm(kind, date, time, disabled) {
+  return `<form onsubmit="submitAppt(event, '${kind}')" style="margin-top:8px;">
+    <div class="bk-form-grid">
+      <div class="form-group"><label>التاريخ</label><input type="date" name="date" min="${todayBaghdad()}" value="${esc(date || "")}" required></div>
+      <div class="form-group"><label>الساعة (بتوقيت العراق)</label><input type="time" name="time" value="${esc(time || "")}" required></div>
+    </div>
+    <label class="hint overlap" style="display:none; font-weight:600;"><input type="checkbox" name="allow_overlap" style="width:auto; min-height:auto;"> السماح بالتداخل مع الموعد الآخر</label>
+    <div class="bk-actions"><button class="btn ${kind === "confirm" ? "success" : "small"}" ${disabled ? "disabled" : ""}>${kind === "confirm" ? "✓ تأكيد الموعد وإنشاؤه" : "حفظ الموعد الجديد"}</button></div>
+  </form>`;
+}
+
+async function submitAppt(ev, kind) {
+  ev.preventDefault();
+  const f = ev.target, btn = f.querySelector("button");
+  btn.disabled = true;
+  const body = { date: f.date.value, time: f.time.value, allow_overlap: f.allow_overlap.checked };
+  try {
+    R = await apiFetch(`/api/booking/staff/requests/${RID}/action`, { method: "POST", body: JSON.stringify(Object.assign({ action: kind }, body)) });
+    render(); flash(kind === "confirm" ? "تم تأكيد الموعد وربطه بملف المريض" : "تم تعديل الموعد");
+  } catch (e) {
+    flash(e.message, "error");
+    if (e.message.includes("تعارض")) f.querySelector(".overlap").style.display = "block";
+    btn.disabled = false;
+  }
+}
+
+function waReminderLink() {
+  const r = R;
+  const msg = `مرحباً ${r.full_name} 🌿\nنذكّركم بموعدكم في عيادة الدكتورة ميس يوم ${r.appointment_date}، الساعة ${r.appointment_time} بتوقيت العراق.\nنوع الموعد: ${r.visit_type === "online" ? "أونلاين" : "زيارة العيادة"}.\nنتمنى لكم دوام الصحة والعافية 💚`;
+  return `https://wa.me/${waDigits(r.phone)}?text=${encodeURIComponent(msg)}`;
+}
+
+function toggleEdit() { const f = document.getElementById("editForm"); f.style.display = f.style.display === "none" ? "block" : "none"; }
+function toggleCreate() { const f = document.getElementById("createForm"); f.style.display = f.style.display === "none" ? "block" : "none"; }
+async function saveEdit(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  await act("edit", { full_name: f.full_name.value, age: f.age.value, phone: f.phone.value, governorate: f.governorate.value, area: f.area.value, notes: f.notes.value }, "تم حفظ التعديلات");
+}
+async function createPatient(ev) {
+  ev.preventDefault();
+  const f = ev.target, p = {};
+  ["name_first", "name_father", "name_grandfather", "national_id", "gender", "age", "phone", "password", "address"].forEach((k) => p[k] = f[k].value.trim());
+  await act("create_patient", { patient: p }, "تم إنشاء ملف المريض وربطه بالطلب. سلّمي المريض رقم الهاتف وكلمة المرور.");
+}
+async function addNote() {
+  const t = document.getElementById("noteText").value.trim();
+  if (t) await act("note", { text: t }, "أُضيفت الملاحظة");
+}
+async function loadCandidates() {
+  const wrap = document.getElementById("candWrap");
+  if (!wrap) return;
+  const q = (document.getElementById("candQ") || {}).value || "";
+  try {
+    const list = await apiFetch(`/api/booking/staff/requests/${RID}/candidates?q=${encodeURIComponent(q)}`);
+    wrap.innerHTML = list.length ? list.map((c) => `
+      <div class="bk-cand">
+        <div><strong>${esc(c.full_name)}</strong> — ${esc(c.file_number)} · <span class="ltr">${esc(c.phone || "")}</span> · ${esc(c.age)} سنة
+          <div class="m">تطابق: ${c.match.map(esc).join("، ")}${c.appointment_booked ? ` · لديه موعد محجوز: ${fmtDT(c.next_visit)}` : ""}</div></div>
+        <button class="btn small" onclick="if(confirm('ربط الطلب بالملف ${esc(c.file_number)}؟')) act('link_patient', {patient_id: ${c.patient_id}}, 'تم ربط الطلب بالملف')">ربط بهذا الملف</button>
+      </div>`).join("") : `<div class="hint">لا توجد سجلات مطابقة. يمكنك البحث يدوياً أو إنشاء ملف جديد.</div>`;
+  } catch (e) { wrap.innerHTML = `<div class="msg error">${esc(e.message)}</div>`; }
+}
+load();
+</script>
+</body>
+</html>

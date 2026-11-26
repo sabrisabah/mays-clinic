@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#2e6752">
+<title>طلب حجز موعد — عيادة دكتورة ميس الربيعي للتغذية</title>
+<link rel="icon" href="/images/logo.png">
+<link rel="preload" href="/fonts/cairo/cairo-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/cairo/cairo.css">
+<style>
+  :root {
+    --green: #2e6752; --green-dark: #174c3b; --gold: #ba9837; --gold-soft: #f7efd6;
+    --gold-line: #e6d39b; --white: #f6f6f4; --line: #dde3df; --text: #1f2d28; --muted: #5f706a;
+    --danger: #b3261e; --danger-bg: #fdecea; --ok: #1e7a4f; --ok-bg: #e5f4ec; --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; background: #e9e3cf; }
+  body {
+    margin: 0; min-height: 100vh; font-family: "Cairo", "Segoe UI", Tahoma, sans-serif;
+    font-size: 16px; line-height: 1.7; color: var(--text);
+    background: linear-gradient(160deg, #2e6752 0%, #3c7560 420px, #a99a5c 1100px, #e9e3cf 1700px);
+  }
+  a { color: var(--green); }
+  .topbar {
+    max-width: 1120px; margin: 0 auto; padding: 18px 20px 6px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .logo-badge { background: #fff; border-radius: 18px; padding: 6px 14px; box-shadow: 0 8px 22px rgba(15,45,35,.25); display: inline-flex; }
+  .logo-badge img { height: 64px; width: auto; display: block; }
+  .staff-btn {
+    color: #fff; text-decoration: none; font-size: .9rem; font-weight: 600;
+    border: 1px solid rgba(255,255,255,.55); border-radius: 999px; padding: 7px 16px;
+    background: rgba(255,255,255,.08); transition: background .15s;
+  }
+  .staff-btn:hover, .staff-btn:focus-visible { background: rgba(255,255,255,.2); outline: none; }
+
+  .layout { max-width: 1120px; margin: 0 auto; padding: 14px 20px 40px; display: grid; grid-template-columns: 1fr 1.35fr; gap: 28px; align-items: start; }
+  .intro { color: #fff; padding-top: 28px; position: sticky; top: 20px; }
+  .intro h1 { font-size: 2rem; line-height: 1.4; margin: 0 0 6px; font-weight: 800; }
+  .intro .sub { color: #f4e7bf; font-weight: 600; margin: 0 0 22px; letter-spacing: .3px; }
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  .steps li { display: flex; gap: 12px; align-items: flex-start; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); border-radius: 14px; padding: 12px 14px; }
+  .steps .n { flex: 0 0 30px; height: 30px; border-radius: 50%; background: var(--gold); color: #fff; font-weight: 800; display: grid; place-items: center; font-size: .95rem; }
+
+  .card { background: #fff; border-radius: 24px; box-shadow: 0 20px 50px rgba(15,45,35,.28); border-top: 5px solid var(--gold); padding: 28px 28px 24px; }
+  .card h2 { color: var(--green-dark); margin: 0 0 4px; font-size: 1.45rem; font-weight: 800; }
+  .card .lead { color: var(--muted); margin: 0 0 20px; font-size: .95rem; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .field { margin-bottom: 16px; }
+  .field label, .legend { display: block; font-weight: 700; color: var(--green-dark); margin-bottom: 6px; font-size: .97rem; }
+  .req { color: var(--gold); margin-inline-start: 2px; }
+  .opt { color: var(--muted); font-weight: 400; font-size: .85rem; }
+  input[type=text], input[type=tel], input[type=date], input[type=number], select, textarea {
+    width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--white);
+    border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 14px; min-height: 48px;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+  }
+  textarea { min-height: 92px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--green); background: #fff; box-shadow: 0 0 0 4px rgba(46,103,82,.15); }
+  .field.has-error input, .field.has-error select, .field.has-error textarea { border-color: var(--danger); background: #fffafa; }
+  .err { display: none; color: var(--danger); font-size: .86rem; margin-top: 5px; font-weight: 600; }
+  .field.has-error .err, .has-error > .err { display: block; }
+  .hint { color: var(--muted); font-size: .84rem; margin-top: 4px; }
+  input[type=tel] { direction: ltr; text-align: right; }
+
+  .visit-types { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .vt { position: relative; }
+  .vt input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .vt .box { border: 2px solid var(--line); border-radius: 16px; padding: 16px 14px; text-align: center; background: var(--white); transition: all .15s; min-height: 100px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .vt .ico { font-size: 1.7rem; line-height: 1; }
+  .vt .t { font-weight: 800; color: var(--green-dark); font-size: 1.05rem; }
+  .vt .d { font-size: .82rem; color: var(--muted); }
+  .vt input:checked + .box { border-color: var(--green); background: #eef5f1; box-shadow: 0 0 0 3px rgba(46,103,82,.14); }
+  .vt input:checked + .box .t::after { content: " ✓"; color: var(--gold); }
+  .vt input:focus-visible + .box { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+  .pay { display: none; margin: 4px 0 18px; background: var(--gold-soft); border: 1.5px solid var(--gold-line); border-radius: 16px; padding: 16px 18px; }
+  .pay.show { display: block; animation: fade .2s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .pay p { margin: 0 0 8px; }
+  .pay .fee { font-weight: 800; color: var(--green-dark); font-size: 1.05rem; }
+  .card-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .card-no { direction: ltr; unicode-bidi: isolate; font-family: "Cairo", ui-monospace, Consolas, monospace; font-weight: 700; font-size: 1.35rem; letter-spacing: 2px; background: #fff; border: 1.5px dashed var(--gold); border-radius: 10px; padding: 6px 14px; color: var(--green-dark); user-select: all; }
+  .btn { font: inherit; font-weight: 700; border: none; border-radius: 12px; cursor: pointer; min-height: 48px; padding: 10px 18px; transition: transform .05s, background .15s, opacity .15s; }
+  .btn:active { transform: translateY(1px); }
+  .btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .btn-copy { background: var(--green); color: #fff; min-height: 42px; padding: 6px 14px; font-size: .92rem; }
+  .copied { color: var(--ok); font-weight: 700; font-size: .9rem; display: none; }
+  .copied.show { display: inline; }
+  .upload { margin-top: 10px; }
+  .upload input[type=file] { width: 100%; font: inherit; font-size: .92rem; background: #fff; border: 1.5px dashed var(--gold-line); border-radius: 12px; padding: 10px; }
+  .preview { margin-top: 8px; display: none; align-items: center; gap: 10px; }
+  .preview img { max-height: 80px; border-radius: 8px; border: 1px solid var(--line); }
+  .preview.show { display: flex; }
+  .btn-link { background: none; border: none; color: var(--danger); font: inherit; font-size: .88rem; cursor: pointer; text-decoration: underline; padding: 4px; }
+
+  .consent { display: flex; gap: 10px; align-items: flex-start; background: var(--white); border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .consent input { width: 22px; height: 22px; margin-top: 3px; accent-color: var(--green); flex: 0 0 auto; }
+  .consent label { font-weight: 600; color: var(--text); font-size: .95rem; margin: 0; cursor: pointer; }
+  .hp { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; margin: -1px; }
+
+  .btn-submit { width: 100%; background: linear-gradient(135deg, var(--green), var(--green-dark)); color: #fff; font-size: 1.08rem; min-height: 54px; margin-top: 18px; box-shadow: 0 8px 18px rgba(23,76,59,.3); display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .btn-submit[disabled] { opacity: .75; cursor: wait; }
+  .spinner { width: 20px; height: 20px; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; display: none; }
+  .loading .spinner { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .alert { display: none; border-radius: 12px; padding: 12px 14px; margin-top: 14px; font-weight: 600; }
+  .alert.show { display: block; }
+  .alert.error { background: var(--danger-bg); color: var(--danger); border: 1px solid #f3c2bd; }
+
+  .success { display: none; text-align: center; padding: 10px 4px; }
+  .success.show { display: block; }
+  .success .big { font-size: 3rem; line-height: 1; margin-bottom: 8px; }
+  .success h2 { color: var(--ok); }
+  .track { display: inline-block; direction: ltr; unicode-bidi: isolate; font-weight: 800; font-size: 1.4rem; letter-spacing: 2px; color: var(--green-dark); background: var(--white); border: 2px solid var(--gold); border-radius: 12px; padding: 6px 16px; margin: 6px 0 10px; }
+  .success .note { background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: 12px; padding: 10px 14px; margin: 12px 0; }
+  .btn-outline { background: #fff; color: var(--green); border: 1.5px solid var(--green); }
+  footer { text-align: center; color: rgba(255,255,255,.85); font-size: .85rem; padding: 0 16px 28px; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; gap: 14px; }
+    .intro { position: static; padding-top: 4px; }
+    .intro h1 { font-size: 1.45rem; }
+    .intro .sub { margin-bottom: 0; }
+    .steps { display: none; }
+  }
+  @media (max-width: 560px) {
+    .topbar { padding: 14px 14px 4px; }
+    .logo-badge img { height: 48px; }
+    .layout { padding: 10px 12px 28px; }
+    .card { padding: 22px 16px 18px; border-radius: 20px; }
+    .grid2 { grid-template-columns: 1fr; }
+    .visit-types { gap: 10px; }
+    .vt .box { min-height: 96px; padding: 12px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="logo-badge"><img src="/images/logo.png" alt="DR.MAYS — عيادة دكتورة ميس الربيعي للتغذية"></span>
+    <a class="staff-btn" href="/index.html">دخول الموظفين</a>
+  </header>
+
+  <main class="layout">
+    <section class="intro" aria-label="عن العيادة">
+      <h1>عيادة دكتورة ميس الربيعي للتغذية</h1>
+      <p class="sub">Nutrition &amp; Wellness</p>
+      <ol class="steps">
+        <li><span class="n">١</span><span>املأ بيانات الطلب واختر التاريخ المناسب ونوع الزيارة.</span></li>
+        <li><span class="n">٢</span><span>تراجع السكرتيرة طلبك وتتواصل معك لتحديد الساعة.</span></li>
+        <li><span class="n">٣</span><span>يُعتمد الموعد بعد تأكيد السكرتيرة.</span></li>
+      </ol>
+    </section>
+
+    <section class="card" aria-live="polite">
+      <form id="bookingForm" novalidate>
+        <h2>طلب حجز موعد</h2>
+        <p class="lead">الحقول المعلّمة بـ <span class="req">*</span> مطلوبة. لا تُطلب منك أي معلومات طبية في هذه المرحلة.</p>
+
+        <div class="field" data-f="full_name">
+          <label for="full_name">الاسم الكامل<span class="req">*</span></label>
+          <input type="text" id="full_name" name="full_name" autocomplete="name" maxlength="120" required>
+          <div class="err"></div>
+        </div>
+
+        <div class="grid2">
+          <div class="field" data-f="age">
+            <label for="age">العمر بالسنوات<span class="req">*</span></label>
+            <input type="text" id="age" name="age" inputmode="numeric" maxlength="3" required>
+            <div class="err"></div>
+          </div>
+          <div class="field" data-f="phone">
+            <label for="phone">رقم الهاتف / واتساب<span class="req">*</span></label>
+            <input type="tel" id="phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxxx" maxlength="20" required>
+            <div class="err"></div>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="field" data-f="governorate">
+            <label for="governorate">المحافظة<span class="req">*</span></label>
+            <select id="governorate" name="governorate" required><option value="">اختر المحافظة</option></select>
+            <div class="err"></div>
+          </div>
+          <div class="field" data-f="area">
+            <label for="area">المنطقة<span class="req">*</span></label>
+            <input type="text" id="area" name="area" maxlength="120" placeholder="مثال: الكرادة" required>
+            <div class="err"></div>
+          </div>
+        </div>
+
+        <div class="field" data-f="requested_date">
+          <label for="requested_date">تاريخ الحجز المطلوب<span class="req">*</span></label>
+          <input type="date" id="requested_date" name="requested_date" required>
+          <div class="hint">تحدد السكرتيرة الساعة لاحقاً عند التواصل معك.</div>
+          <div class="err"></div>
+        </div>
+
+        <div class="field" data-f="visit_type" role="radiogroup" aria-labelledby="vtLegend">
+          <span class="legend" id="vtLegend">نوع الزيارة<span class="req">*</span></span>
+          <div class="visit-types">
+            <label class="vt"><input type="radio" name="visit_type" value="clinic"><span class="box"><span class="ico" aria-hidden="true">🏥</span><span class="t">زيارة العيادة</span><span class="d">حضور إلى العيادة</span></span></label>
+            <label class="vt"><input type="radio" name="visit_type" value="online"><span class="box"><span class="ico" aria-hidden="true">💻</span><span class="t">أونلاين</span><span class="d">استشارة عن بُعد</span></span></label>
+          </div>
+          <div class="err"></div>
+        </div>
+
+        <div class="pay" id="payPanel" aria-live="polite">
+          <p class="fee">كشفية الاستشارة الأونلاين: <span id="feeText">…</span> دينار عراقي.</p>
+          <p>يرجى دفع المبلغ إلى رقم البطاقة:</p>
+          <div class="card-row">
+            <span class="card-no" id="cardNo" dir="ltr"></span>
+            <button type="button" class="btn btn-copy" id="copyBtn">نسخ رقم البطاقة</button>
+            <span class="copied" id="copiedMsg" role="status">✓ تم نسخ رقم البطاقة</span>
+          </div>
+          <p>تحدد السكرتيرة الساعة وتؤكد الموعد بعد مراجعة الطلب والتحقق من استلام الدفع.</p>
+          <div class="field upload" data-f="payment_proof">
+            <label for="payment_proof">إرفاق صورة إثبات الدفع <span class="opt">(اختياري — JPG أو PNG أو WebP، حتى 5 ميغابايت)</span></label>
+            <input type="file" id="payment_proof" name="payment_proof" accept="image/jpeg,image/png,image/webp">
+            <div class="preview" id="preview"><img id="previewImg" alt="معاينة إثبات الدفع"><button type="button" class="btn-link" id="removeProof">إزالة الصورة</button></div>
+            <div class="hint">يمكنك إرسال الطلب الآن وإرفاق الإثبات لاحقاً؛ يبقى الطلب «بانتظار الدفع» حتى تتحقق السكرتيرة.</div>
+            <div class="err"></div>
+          </div>
+        </div>
+
+        <div class="field" data-f="notes">
+          <label for="notes">ملاحظات خاصة بترتيب الموعد <span class="opt">(اختياري)</span></label>
+          <textarea id="notes" name="notes" maxlength="1000" placeholder="مثال: أفضّل الفترة المسائية"></textarea>
+          <div class="err"></div>
+        </div>
+
+        <div class="hp" aria-hidden="true"><label for="website">اترك هذا الحقل فارغاً</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
+
+        <div class="field" data-f="consent">
+          <div class="consent">
+            <input type="checkbox" id="consent" name="consent">
+            <label for="consent">أوافق على حفظ بيانات هذا الطلب، والتواصل معي بخصوص الموعد وتذكيري به عبر الهاتف أو واتساب.<span class="req">*</span></label>
+          </div>
+          <div class="err"></div>
+        </div>
+
+        <button type="submit" class="btn btn-submit" id="submitBtn"><span class="spinner" aria-hidden="true"></span><span id="submitText">إرسال طلب الحجز</span></button>
+        <div class="alert error" id="formError" role="alert"></div>
+      </form>
+
+      <div class="success" id="success" role="status" tabindex="-1">
+        <div class="big">🌿</div>
+        <h2>تم استلام طلب حجزك بنجاح 🌿</h2>
+        <p>ستراجع السكرتيرة بياناتك وتتواصل معك لتحديد الساعة وتأكيد الموعد.</p>
+        <p style="margin-bottom:0">رقم متابعة الطلب:</p>
+        <div class="track" id="trackCode"></div>
+        <div class="note" id="onlineNote" style="display:none">تأكيد الموعد يتطلب التحقق من استلام كشفية الاستشارة البالغة <span id="feeText2"></span> دينار عراقي.</div>
+        <p class="hint">احتفظ برقم المتابعة. الموعد غير مؤكد حتى تتواصل معك السكرتيرة.</p>
+        <button type="button" class="btn btn-outline" id="newBtn">إرسال طلب آخر</button>
+      </div>
+    </section>
+  </main>
+  <footer>© عيادة دكتورة ميس الربيعي للتغذية</footer>
+
+<script>
+(function () {
+  "use strict";
+  var form = document.getElementById("bookingForm");
+  var payPanel = document.getElementById("payPanel");
+  var proofInput = document.getElementById("payment_proof");
+  var submitBtn = document.getElementById("submitBtn");
+  var formError = document.getElementById("formError");
+  var cfg = null;
+  var MAX_BYTES = 5 * 1024 * 1024;
+  var OK_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  var IDEM_KEY = "mays_booking_idem";
+
+  function arDigits(s) { return String(s).replace(/[0-9]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩"[d]; }); }
+  function fmtFee(n) { return arDigits(Number(n).toLocaleString("en-US").replace(/,/g, "٬")); }
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var a = new Uint8Array(16); crypto.getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  // One key per form "attempt": kept across retries/failures so a resend
+  // never creates a duplicate; replaced only after a confirmed success.
+  function idemKey() {
+    var k = sessionStorage.getItem(IDEM_KEY);
+    if (!k) { k = uuid(); sessionStorage.setItem(IDEM_KEY, k); }
+    return k;
+  }
+  function getCookie(name) {
+    var m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  function fieldEl(name) { return form.querySelector('[data-f="' + name + '"]'); }
+  function setErr(name, msg) {
+    var f = fieldEl(name); if (!f) return false;
+    f.classList.add("has-error"); f.querySelector(".err").textContent = msg; return true;
+  }
+  function clearErrs() {
+    form.querySelectorAll(".has-error").forEach(function (f) { f.classList.remove("has-error"); });
+    formError.classList.remove("show");
+  }
+  function showFormError(msg) { formError.textContent = msg; formError.classList.add("show"); }
+
+  async function loadConfig() {
+    try {
+      var r = await fetch("/api/booking/public/config", { credentials: "same-origin", cache: "no-store" });
+      if (!r.ok) throw new Error();
+      cfg = await r.json();
+      var sel = document.getElementById("governorate");
+      cfg.governorates.forEach(function (g) { var o = document.createElement("option"); o.value = g; o.textContent = g; sel.appendChild(o); });
+      var d = document.getElementById("requested_date");
+      d.min = cfg.today; d.max = cfg.max_date;
+      document.getElementById("feeText").textContent = fmtFee(cfg.online_fee_iqd);
+      document.getElementById("cardNo").textContent = cfg.card_number;
+    } catch (e) {
+      showFormError("تعذر تحميل نموذج الحجز. تحقق من الاتصال ثم أعد تحميل الصفحة.");
+      submitBtn.disabled = true;
+    }
+  }
+
+  form.querySelectorAll('input[name=visit_type]').forEach(function (r) {
+    r.addEventListener("change", function () {
+      var online = form.visit_type.value === "online";
+      payPanel.classList.toggle("show", online);
+      fieldEl("visit_type").classList.remove("has-error");
+    });
+  });
+
+  document.getElementById("copyBtn").addEventListener("click", async function () {
+    var text = cfg ? cfg.card_number : document.getElementById("cardNo").textContent;
+    var ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+      var ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", "");
+      ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+      ta.remove();
+    }
+    var m = document.getElementById("copiedMsg");
+    m.textContent = ok ? "✓ تم نسخ رقم البطاقة" : "تعذر النسخ، انسخ الرقم يدوياً";
+    m.classList.add("show"); clearTimeout(m._t); m._t = setTimeout(function () { m.classList.remove("show"); }, 3000);
+  });
+
+  proofInput.addEventListener("change", function () {
+    fieldEl("payment_proof").classList.remove("has-error");
+    var f = proofInput.files[0], pv = document.getElementById("preview");
+    if (!f) { pv.classList.remove("show"); return; }
+    if (OK_TYPES.indexOf(f.type) === -1) { setErr("payment_proof", "نوع الملف غير مسموح. المسموح: JPG أو PNG أو WebP"); proofInput.value = ""; pv.classList.remove("show"); return; }
+    if (f.size > MAX_BYTES) { setErr("payment_proof", "حجم الصورة أكبر من 5 ميغابايت"); proofInput.value = ""; pv.classList.remove("show"); return; }
+    var img = document.getElementById("previewImg");
+    if (img.src) URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(f); pv.classList.add("show");
+  });
+  document.getElementById("removeProof").addEventListener("click", function () {
+    proofInput.value = ""; document.getElementById("preview").classList.remove("show");
+  });
+
+  function clientValidate() {
+    var ok = true, first = null;
+    function bad(n, m) { setErr(n, m); ok = false; first = first || n; }
+    var name = form.full_name.value.trim().replace(/\s+/g, " ");
+    if (!name) bad("full_name", "الاسم الكامل مطلوب");
+    else if (name.split(" ").length < 2) bad("full_name", "الرجاء إدخال الاسم الكامل (الاسم واسم الأب على الأقل)");
+    var age = form.age.value.trim().replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); });
+    if (!/^\d{1,3}$/.test(age) || +age < 1 || +age > 110) bad("age", "أدخل العمر بالسنوات (رقم صحيح)");
+    var ph = form.phone.value.replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); }).replace(/[\s\-().]/g, "");
+    if (!/^(\+?964|00964|0)?7\d{9}$/.test(ph)) bad("phone", "رقم الهاتف غير صحيح. مثال: 07701234567");
+    if (!form.governorate.value) bad("governorate", "اختر المحافظة");
+    if (form.area.value.trim().length < 2) bad("area", "المنطقة مطلوبة");
+    var d = form.requested_date.value;
+    if (!d) bad("requested_date", "تاريخ الحجز مطلوب");
+    else if (cfg && d < cfg.today) bad("requested_date", "لا يمكن اختيار تاريخ سابق");
+    if (!form.visit_type.value) bad("visit_type", "اختر نوع الزيارة");
+    if (!form.consent.checked) bad("consent", "يجب الموافقة على حفظ بيانات الطلب والتواصل بخصوص الموعد");
+    if (first) { var el = fieldEl(first); el.scrollIntoView({ behavior: "smooth", block: "center" }); var i = el.querySelector("input,select,textarea"); if (i) i.focus({ preventScroll: true }); }
+    return ok;
+  }
+
+  var sending = false;
+  form.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    if (sending) return;
+    clearErrs();
+    if (!clientValidate()) return;
+    sending = true; submitBtn.disabled = true; submitBtn.classList.add("loading");
+    document.getElementById("submitText").textContent = "جارٍ الإرسال…";
+
+    var fd = new FormData();
+    ["full_name", "age", "phone", "governorate", "area", "requested_date", "notes", "website"].forEach(function (k) { fd.append(k, form[k].value); });
+    fd.append("visit_type", form.visit_type.value);
+    fd.append("consent", form.consent.checked ? "true" : "false");
+    fd.append("idempotency_key", idemKey());
+    fd.append("form_token", cfg ? cfg.form_token : "");
+    if (form.visit_type.value === "online" && proofInput.files[0]) fd.append("payment_proof", proofInput.files[0]);
+
+    try {
+      var r = await fetch("/api/booking/public/requests", {
+        method: "POST", body: fd, credentials: "same-origin",
+        headers: { "X-CSRFToken": getCookie("csrftoken") },
+      });
+      var data = null; try { data = await r.json(); } catch (x) {}
+      if (r.ok && data && data.tracking_code) { showSuccess(data); return; }
+      if (data && typeof data === "object") {
+        var shown = false, general = [];
+        Object.keys(data).forEach(function (k) {
+          var v = Array.isArray(data[k]) ? data[k].join(" ") : String(data[k]);
+          if (k === "detail" || !setErr(k, v)) general.push(v); else shown = true;
+        });
+        if (general.length) showFormError(general.join(" — "));
+        else if (shown) showFormError("الرجاء تصحيح الحقول المشار إليها ثم إعادة الإرسال.");
+        if (r.status === 403) await refreshToken();
+      } else {
+        showFormError("تعذر إرسال الطلب الآن. بياناتك محفوظة في النموذج، حاول مرة أخرى.");
+      }
+    } catch (err) {
+      showFormError("تعذر الاتصال بالخادم. بياناتك محفوظة في النموذج، تحقق من الاتصال وأعد المحاولة.");
+    } finally {
+      sending = false; submitBtn.disabled = false; submitBtn.classList.remove("loading");
+      document.getElementById("submitText").textContent = "إرسال طلب الحجز";
+    }
+  });
+
+  async function refreshToken() {
+    try { var r = await fetch("/api/booking/public/config", { credentials: "same-origin", cache: "no-store" }); if (r.ok) { var c = await r.json(); cfg.form_token = c.form_token; } } catch (e) {}
+  }
+
+  function showSuccess(data) {
+    sessionStorage.removeItem(IDEM_KEY);
+    document.getElementById("trackCode").textContent = data.tracking_code;
+    var on = data.visit_type === "online";
+    document.getElementById("onlineNote").style.display = on ? "block" : "none";
+    document.getElementById("feeText2").textContent = data.fee_display ? arDigits(data.fee_display) : fmtFee(cfg.online_fee_iqd);
+    form.style.display = "none";
+    var s = document.getElementById("success"); s.classList.add("show"); s.focus();
+    window.scrollTo({ top: s.getBoundingClientRect().top + window.scrollY - 90, behavior: "smooth" });
+  }
+
+  document.getElementById("newBtn").addEventListener("click", function () { window.location.reload(); });
+  loadConfig();
+})();
+</script>
+</body>
+</html>

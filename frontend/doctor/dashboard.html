@@ -15,6 +15,8 @@
   <div class="topbar">
     <div class="brand"><img src="../images/logo.png" alt="شعار عيادة دكتورة ميس الربيعي"> عيادة دكتورة ميس الربيعي — واجهة الطبيب</div>
     <nav>
+      <a href="../secretary/bookings.html">📥 طلبات الحجز</a>
+      <span id="bookingBell"></span>
       <span class="user-chip" id="userChip">...</span>
       <button class="link" onclick="Auth.logout()">تسجيل الخروج</button>
     </nav>
@@ -43,9 +45,11 @@
   </div>
 
 <script src="../js/api.js"></script>
+<script src="../js/booking-notify.js"></script>
 <script>
 if (!requireRole("doctor")) { throw new Error("redirect"); }
 refreshUserChip("userChip", "د. " + Auth.getName());
+BookingBell.mount("bookingBell", "../secretary/");
 
 async function load() {
   const search = document.getElementById("searchBox").value.trim();

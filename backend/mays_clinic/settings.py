@@ -34,6 +34,12 @@ if _railway_domain:
     CSRF_TRUSTED_ORIGINS.append(f"https://{_railway_domain}")
 # Always trust any *.up.railway.app host the service may get.
 CSRF_TRUSTED_ORIGINS.append("https://*.up.railway.app")
+# The clinic's custom domain (public booking form posts with CSRF).
+CSRF_TRUSTED_ORIGINS += ["https://luqmasah.com", "https://www.luqmasah.com"]
+if ON_RAILWAY:
+    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SAMESITE = "Lax"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -48,6 +54,7 @@ INSTALLED_APPS = [
     "import_export",
     "clinic",
     "reminders",
+    "booking",
 ]
 
 # ---- WhatsApp Reminder Center ----
@@ -142,6 +149,18 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MEDIA_URL = "media/"
 _default_media_root = "/data/media" if ON_RAILWAY else str(BASE_DIR / "media")
 MEDIA_ROOT = os.environ.get("MAYS_MEDIA_ROOT", _default_media_root)
+
+# Sensitive uploads (online-booking payment proofs). Deliberately OUTSIDE
+# MEDIA_ROOT, which is publicly served at /media/ — these are only ever
+# streamed through the authenticated staff endpoint. On Railway this sits on
+# the same persistent /data volume as the database.
+_default_private_root = "/data/private" if ON_RAILWAY else str(BASE_DIR / "private_media")
+PRIVATE_MEDIA_ROOT = os.environ.get("MAYS_PRIVATE_MEDIA_ROOT", _default_private_root)
+
+# SQLite backups taken before migrations on each deploy (see
+# booking/management/commands/backup_db.py).
+_default_backup_dir = "/data/backups" if ON_RAILWAY else str(BASE_DIR / "db_backups")
+DB_BACKUP_DIR = os.environ.get("MAYS_DB_BACKUP_DIR", _default_backup_dir)
 
 # Serve the plain-HTML/JS frontend directly from this same Django service
 # (no separate host/CORS needed): WhiteNoise serves files under FRONTEND_DIR

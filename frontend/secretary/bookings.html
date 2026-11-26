@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>طلبات الحجز الإلكتروني — عيادة دكتورة ميس الربيعي</title>
+<link rel="stylesheet" href="../fonts/cairo/cairo.css">
+<link rel="stylesheet" href="../css/style.css">
+<link rel="stylesheet" href="../css/booking-staff.css">
+</head>
+<body class="bk">
+  <div class="topbar">
+    <div class="brand"><img src="../images/logo.png" alt="شعار عيادة دكتورة ميس الربيعي"> طلبات الحجز الإلكتروني</div>
+    <nav>
+      <span id="bookingBell"></span>
+      <a href="#" id="backLink">↩ لوحة التحكم</a>
+      <span class="user-chip" id="userChip">...</span>
+      <button class="link" onclick="Auth.logout()">خروج</button>
+    </nav>
+  </div>
+
+  <div class="container">
+    <div class="bk-head">
+      <h2>طلبات الحجز الإلكتروني</h2>
+      <div class="bk-head-actions">
+        <a class="btn small secondary" href="/booking/" target="_blank" rel="noopener">🔗 صفحة الحجز العامة</a>
+        <button class="btn small secondary" id="settingsBtn">⚙️ إعدادات الكشفية</button>
+      </div>
+    </div>
+
+    <div class="bk-stats">
+      <button class="bk-stat" data-filter="status=pending"><span class="v" id="stNew">–</span><span class="l">طلبات جديدة</span></button>
+      <button class="bk-stat online" data-filter="visit_type=online&status=pending&payment_status=awaiting_payment,proof_uploaded"><span class="v" id="stOnline">–</span><span class="l">أونلاين بانتظار الدفع</span></button>
+      <button class="bk-stat ok" data-filter="status=confirmed"><span class="v" id="stConfirmed">–</span><span class="l">مؤكدة</span></button>
+      <button class="bk-stat muted" data-filter="status=cancelled"><span class="v" id="stCancelled">–</span><span class="l">ملغاة</span></button>
+    </div>
+
+    <div class="card bk-filters">
+      <input type="search" id="q" placeholder="بحث بالاسم أو رقم الهاتف أو رقم المتابعة">
+      <select id="fStatus"><option value="">كل حالات الطلب</option><option value="pending">بانتظار المراجعة</option><option value="confirmed">مؤكد</option><option value="cancelled">ملغى</option></select>
+      <select id="fPay"><option value="">كل حالات الدفع</option><option value="not_required">غير مطلوب</option><option value="awaiting_payment">بانتظار الدفع</option><option value="proof_uploaded">إثبات مرفوع — بانتظار التحقق</option><option value="verified">تم التحقق من الدفع</option><option value="awaiting_payment,proof_uploaded">بانتظار الدفع أو التحقق</option></select>
+      <select id="fType"><option value="">كل أنواع الزيارة</option><option value="clinic">زيارة العيادة</option><option value="online">أونلاين</option></select>
+      <label class="bk-date">من <input type="date" id="fFrom"></label>
+      <label class="bk-date">إلى <input type="date" id="fTo"></label>
+      <button class="btn" id="searchBtn">بحث</button>
+      <button class="btn secondary" id="resetBtn">مسح</button>
+    </div>
+
+    <div class="card">
+      <div id="listWrap"><div class="empty-state">جارٍ التحميل…</div></div>
+      <div class="bk-pager" id="pager"></div>
+    </div>
+  </div>
+
+  <div class="bk-modal" id="settingsModal" hidden>
+    <div class="bk-modal-box">
+      <h3>إعدادات الحجز الإلكتروني</h3>
+      <div class="form-group"><label>كشفية الاستشارة الأونلاين (دينار عراقي)</label><input type="number" id="sFee" min="0"></div>
+      <div class="form-group"><label>رقم البطاقة المعروض للمرضى</label><input type="text" id="sCard" dir="ltr"></div>
+      <div class="form-group"><label>مدة الموعد بالدقائق (لفحص التعارض)</label><input type="number" id="sMin" min="5" max="240"></div>
+      <p class="hint" id="sHint"></p>
+      <div class="msg" id="sMsg" style="display:none"></div>
+      <div class="btn-row"><button class="btn" id="sSave">حفظ</button><button class="btn secondary" id="sClose">إغلاق</button></div>
+      <h4>سجل التغييرات</h4>
+      <div id="sLog" class="bk-log"></div>
+    </div>
+  </div>
+
+<script src="../js/api.js"></script>
+<script src="../js/booking-notify.js"></script>
+<script>
+if (!requireRole(["secretary", "doctor"])) { throw new Error("redirect"); }
+refreshUserChip("userChip", Auth.getName());
+BookingBell.mount("bookingBell", "");
+document.getElementById("backLink").href = "../" + dashboardPathForRole(Auth.getRole());
+
+const esc = (s) => { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; };
+const payBadge = { not_required: "gray", awaiting_payment: "orange", proof_uploaded: "gold", verified: "green" };
+const stBadge = { pending: "blue", confirmed: "green", cancelled: "gray" };
+function fmtDT(iso) { return new Date(iso).toLocaleString("ar-IQ", { timeZone: "Asia/Baghdad", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+function localPhone(p) { return p && p.startsWith("+964") ? "0" + p.slice(4) : p; }
+
+let page = 1;
+const params = new URLSearchParams(location.search);
+for (const [k, id] of [["q", "q"], ["status", "fStatus"], ["payment_status", "fPay"], ["visit_type", "fType"], ["date_from", "fFrom"], ["date_to", "fTo"]]) {
+  if (params.get(k)) document.getElementById(id).value = params.get(k);
+}
+
+async function load() {
+  const qs = new URLSearchParams({ page });
+  const v = (id) => document.getElementById(id).value.trim();
+  if (v("q")) qs.set("q", v("q"));
+  if (v("fStatus")) qs.set("status", v("fStatus"));
+  if (v("fPay")) qs.set("payment_status", v("fPay"));
+  if (v("fType")) qs.set("visit_type", v("fType"));
+  if (v("fFrom")) qs.set("date_from", v("fFrom"));
+  if (v("fTo")) qs.set("date_to", v("fTo"));
+  const wrap = document.getElementById("listWrap");
+  try {
+    const data = await apiFetch("/api/booking/staff/requests?" + qs);
+    document.getElementById("stNew").textContent = data.stats.new;
+    document.getElementById("stOnline").textContent = data.stats.online_awaiting;
+    document.getElementById("stConfirmed").textContent = data.stats.confirmed;
+    document.getElementById("stCancelled").textContent = data.stats.cancelled;
+    if (!data.results.length) { wrap.innerHTML = `<div class="empty-state">لا توجد طلبات مطابقة.</div>`; document.getElementById("pager").innerHTML = ""; return; }
+    wrap.innerHTML = `
+      <table class="bk-table">
+        <thead><tr><th>الاسم</th><th>الهاتف</th><th>التاريخ المطلوب</th><th>نوع الزيارة</th><th>حالة الدفع</th><th>حالة الطلب</th><th>وقت الوصول</th><th></th></tr></thead>
+        <tbody>${data.results.map((r) => `
+          <tr class="${r.status === "pending" ? "is-new" : ""}">
+            <td data-l="الاسم"><strong>${esc(r.full_name)}</strong><div class="bk-code">${esc(r.tracking_code)}</div></td>
+            <td data-l="الهاتف" dir="ltr" class="ltr">${esc(localPhone(r.phone))}</td>
+            <td data-l="التاريخ المطلوب">${esc(r.requested_date)}</td>
+            <td data-l="نوع الزيارة"><span class="bk-type ${r.visit_type}">${esc(r.visit_type_label)}</span></td>
+            <td data-l="حالة الدفع"><span class="badge ${payBadge[r.payment_status]}">${esc(r.payment_status_label)}</span></td>
+            <td data-l="حالة الطلب"><span class="badge ${stBadge[r.status]}">${esc(r.status_label)}</span></td>
+            <td data-l="وقت الوصول">${fmtDT(r.created_at)}</td>
+            <td><a class="btn small" href="booking.html?id=${r.id}">التفاصيل</a></td>
+          </tr>`).join("")}</tbody>
+      </table>`;
+    const pg = document.getElementById("pager");
+    pg.innerHTML = data.num_pages > 1 ? `
+      <button class="btn small secondary" ${data.page <= 1 ? "disabled" : ""} onclick="go(${data.page - 1})">السابق</button>
+      <span>صفحة ${data.page} من ${data.num_pages} — ${data.count} طلب</span>
+      <button class="btn small secondary" ${data.page >= data.num_pages ? "disabled" : ""} onclick="go(${data.page + 1})">التالي</button>`
+      : `<span>${data.count} طلب</span>`;
+  } catch (e) {
+    wrap.innerHTML = `<div class="msg error">${esc(e.message)}</div>`;
+  }
+}
+function go(p) { page = p; load(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+
+document.getElementById("searchBtn").onclick = () => { page = 1; load(); };
+document.getElementById("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { page = 1; load(); } });
+document.getElementById("resetBtn").onclick = () => {
+  ["q", "fStatus", "fPay", "fType", "fFrom", "fTo"].forEach((id) => document.getElementById(id).value = "");
+  page = 1; load();
+};
+document.querySelectorAll(".bk-stat").forEach((b) => b.addEventListener("click", () => {
+  ["q", "fStatus", "fPay", "fType", "fFrom", "fTo"].forEach((id) => document.getElementById(id).value = "");
+  const f = new URLSearchParams(b.dataset.filter);
+  if (f.get("status")) document.getElementById("fStatus").value = f.get("status");
+  if (f.get("visit_type")) document.getElementById("fType").value = f.get("visit_type");
+  if (f.get("payment_status")) document.getElementById("fPay").value = f.get("payment_status");
+  page = 1; load();
+}));
+
+// ---- settings ----
+const modal = document.getElementById("settingsModal");
+document.getElementById("settingsBtn").onclick = async () => {
+  modal.hidden = false;
+  try {
+    const s = await apiFetch("/api/booking/staff/settings");
+    document.getElementById("sFee").value = s.online_fee_iqd;
+    document.getElementById("sCard").value = s.card_number;
+    document.getElementById("sMin").value = s.appointment_minutes;
+    ["sFee", "sCard", "sMin"].forEach((id) => document.getElementById(id).disabled = !s.can_edit);
+    document.getElementById("sSave").style.display = s.can_edit ? "" : "none";
+    document.getElementById("sHint").textContent = s.can_edit ? "يُسجَّل كل تعديل باسمك ووقته." : "التعديل متاح للطبيبة فقط.";
+    document.getElementById("sLog").innerHTML = s.log.length ? s.log.map((l) => `<div>${fmtDT(l.at)} — ${esc(l.by || "")}: ${esc(l.field)} من «${esc(l.old)}» إلى «${esc(l.new)}»</div>`).join("") : "<div>لا توجد تغييرات بعد.</div>";
+  } catch (e) { showMsg(document.getElementById("sMsg"), e.message); }
+};
+document.getElementById("sClose").onclick = () => { modal.hidden = true; };
+document.getElementById("sSave").onclick = async () => {
+  const m = document.getElementById("sMsg");
+  try {
+    await apiFetch("/api/booking/staff/settings", { method: "PUT", body: JSON.stringify({
+      online_fee_iqd: +document.getElementById("sFee").value, card_number: document.getElementById("sCard").value.trim(),
+      appointment_minutes: +document.getElementById("sMin").value }) });
+    showMsg(m, "تم الحفظ", "success");
+    document.getElementById("settingsBtn").click();
+  } catch (e) { showMsg(m, e.message); }
+};
+load();
+setInterval(() => { if (!document.hidden) load(); }, 30000);
+</script>
+</body>
+</html>

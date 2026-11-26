@@ -17,6 +17,7 @@ urlpatterns = [
     path("api/health", health),
     path("api/", include("clinic.urls")),
     path("api/reminders/", include("reminders.urls")),
+    path("api/booking/", include("booking.urls")),
 
     # Meta WhatsApp Cloud API webhook — called directly by Meta, not a
     # logged-in clinic user, so it lives outside /api/ and JWT auth.
