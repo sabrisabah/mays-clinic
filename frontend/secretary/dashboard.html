@@ -75,20 +75,16 @@ let patientsCache = [];
 
 function isAlertActive(p) {
   if (p.checked_in || !p.next_visit_at) return false;
-  const apptTime = new Date(p.next_visit_at).getTime();
-  const oneHourBefore = apptTime - 60 * 60 * 1000;
+  const apptAt = apptInstantMs(p.next_visit_at);
+  const oneHourBefore = apptAt - 60 * 60 * 1000;
   return Date.now() >= oneHourBefore;
 }
 
 function toDateInputValue(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return d.toISOString().slice(0, 10);
+  return apptDate(iso);
 }
 function toTimeInputValue(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  return apptTime(iso);
 }
 
 // A visit is "upcoming" for this box only when BOTH are true:
@@ -99,9 +95,7 @@ function toTimeInputValue(iso) {
 //    the main table + red alert below, not this "upcoming follow-ups" box.
 function isUpcoming(p) {
   if (!p.next_visit_at || !p.appointment_booked) return false;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const visitDay = new Date(p.next_visit_at); visitDay.setHours(0, 0, 0, 0);
-  return visitDay.getTime() > today.getTime();
+  return apptDate(p.next_visit_at) > clinicTodayStr();
 }
 
 function renderUpcoming(patients) {

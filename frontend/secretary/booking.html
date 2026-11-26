@@ -273,7 +273,7 @@ async function loadCandidates() {
     wrap.innerHTML = list.length ? list.map((c) => `
       <div class="bk-cand">
         <div><strong>${esc(c.full_name)}</strong> — ${esc(c.file_number)} · <span class="ltr">${esc(c.phone || "")}</span> · ${esc(c.age)} سنة
-          <div class="m">تطابق: ${c.match.map(esc).join("، ")}${c.appointment_booked ? ` · لديه موعد محجوز: ${fmtDT(c.next_visit)}` : ""}</div></div>
+          <div class="m">تطابق: ${c.match.map(esc).join("، ")}${c.appointment_booked ? ` · لديه موعد محجوز: ${fmtApptDateTime(c.next_visit, true)}` : ""}</div></div>
         <button class="btn small" onclick="if(confirm('ربط الطلب بالملف ${esc(c.file_number)}؟')) act('link_patient', {patient_id: ${c.patient_id}}, 'تم ربط الطلب بالملف')">ربط بهذا الملف</button>
       </div>`).join("") : `<div class="hint">لا توجد سجلات مطابقة. يمكنك البحث يدوياً أو إنشاء ملف جديد.</div>`;
   } catch (e) { wrap.innerHTML = `<div class="msg error">${esc(e.message)}</div>`; }

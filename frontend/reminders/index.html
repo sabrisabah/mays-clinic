@@ -111,7 +111,7 @@ async function load() {
             ${data.upcoming_appointments.map((a) => `
               <tr>
                 <td>${escapeHtml(a.patient_name)}</td>
-                <td>${fmtDateTime(a.date)}</td>
+                <td>${fmtApptDateTime(a.date)}</td>
                 <td>${escapeHtml(a.phone_masked)}</td>
                 <td>${a.reminder_sent_today ? '<span class="badge green">تم الإرسال اليوم ✓</span>' : '<span class="badge gray">لم يُرسل بعد</span>'}</td>
                 <td><a class="btn small" href="new.html">إرسال تذكير</a></td>

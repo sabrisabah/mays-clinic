@@ -251,6 +251,37 @@ function computeWhrLocal(waist, hip) {
   return Math.round((w / h) * 100) / 100;
 }
 
+// Appointment times (Assessment.visit_date / next_visit_at) are stored by the
+// backend as the clinic's Baghdad wall-clock time labelled UTC (the
+// appointment endpoints combine the picked date+time under TIME_ZONE="UTC",
+// and the WhatsApp reminder text formats it without conversion). Read them
+// back with UTC getters so every screen shows the time exactly as booked,
+// whatever timezone the viewing device is set to.
+const CLINIC_UTC_OFFSET_MS = 3 * 60 * 60 * 1000; // Asia/Baghdad (UTC+3, no DST)
+function apptDate(iso) {
+  if (!iso) return "";
+  return new Date(iso).toISOString().slice(0, 10);
+}
+function apptTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
+}
+// The real moment of the appointment (for "has it started / is it within an hour" checks).
+function apptInstantMs(iso) {
+  return new Date(iso).getTime() - CLINIC_UTC_OFFSET_MS;
+}
+function clinicTodayStr() {
+  return new Date(Date.now() + CLINIC_UTC_OFFSET_MS).toISOString().slice(0, 10);
+}
+function fmtApptDateTime(iso, withYear) {
+  if (!iso) return "-";
+  const opts = { timeZone: "UTC", month: "2-digit", day: "2-digit" };
+  if (withYear) opts.year = "numeric";
+  const d = new Date(iso);
+  return d.toLocaleDateString("ar-EG", opts) + " — " + d.toLocaleTimeString("ar-EG", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" });
+}
+
 function fmtDate(iso) {
   if (!iso) return "-";
   const d = new Date(iso);

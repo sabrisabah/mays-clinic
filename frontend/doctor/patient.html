@@ -2893,8 +2893,8 @@ function renderNextVisit(entries) {
   let bookedHtml = `<span class="badge gray">لا يوجد موعد محجوز فعلياً بعد</span>`;
   if (lastAssessment && lastAssessment.visit_date) {
     const d = new Date(lastAssessment.visit_date);
-    const dateStr = d.toLocaleDateString("ar-EG", { year: "numeric", month: "2-digit", day: "2-digit" });
-    const timeStr = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    const dateStr = d.toLocaleDateString("ar-EG", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" });
+    const timeStr = apptTime(lastAssessment.visit_date);
     const statusBadge = lastAssessment.checked_in
       ? `<span class="badge green">وصل</span>`
       : `<span class="badge gray">لم يصل بعد</span>`;
