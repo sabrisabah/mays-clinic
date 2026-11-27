@@ -50,7 +50,9 @@
   .sel-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; background: #fbfcfb; }
   .sel-head { display: flex; align-items: center; gap: 8px; }
   .sel-head strong { flex: 1; }
-  .freq-input { width: 170px; direction: ltr; text-align: center; border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-family: inherit; font-size: .9rem; }
+  .freq-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; direction: ltr; }
+  .freq-input { flex: 1; min-width: 90px; direction: ltr; text-align: center; border: 1px solid var(--border); border-radius: 6px; padding: 6px; font-family: inherit; font-size: .88rem; }
+  .freq-input[data-f="count"] { flex: 0 0 80px; min-width: 80px; }
   .sel-head .num { background: var(--accent); color: #fff; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; }
   .icon-btn { background: none; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; padding: 2px 8px; font-size: .85rem; }
   .icon-btn:hover { background: var(--primary-light); }
@@ -92,8 +94,8 @@
     content: counter(rx) "."; position: absolute; inset-inline-start: 0; top: 0;
     font-weight: 700; color: #7a5c1e;
   }
-  .rx-box .rx-name { font-weight: 700; font-size: calc(13pt * var(--s)); display: flex; flex-wrap: wrap; align-items: baseline; column-gap: calc(4mm * var(--s)); }
-  .rx-box .rx-freq { margin-inline-start: auto; white-space: nowrap; }
+  .rx-box .rx-name { font-weight: 700; font-size: calc(13pt * var(--s)); }
+  .rx-box .rx-dose { font-weight: 600; }
   .rx-box .rx-det { font-size: calc(11pt * var(--s)); color: #222; white-space: pre-line; }
   .rx-box .rx-notes { margin-top: calc(4mm * var(--s)); font-size: calc(11pt * var(--s)); white-space: pre-line; border-top: 1px dashed #b9a06a; padding-top: calc(2mm * var(--s)); }
   .rx-box .rx-notes:empty { display: none; }
@@ -176,7 +178,7 @@
             <div class="ac-wrap">
               <textarea id="extraNotes" rows="2" dir="auto" placeholder="اكتب أول حرفين من اسم أي علاج لتظهر الاقتراحات..."></textarea>
               <div class="ac-list" id="acList"></div>
-              <datalist id="freqOptions">
+              <datalist id="countOptions">
                 <option value="1*1">
                 <option value="1*2">
                 <option value="1*3">
@@ -185,13 +187,20 @@
                 <option value="2*3">
                 <option value="½*1">
                 <option value="½*2">
-                <option value="Once daily">
-                <option value="Twice daily">
-                <option value="Three times daily">
+              </datalist>
+              <datalist id="timeOptions">
                 <option value="One every morning">
                 <option value="One at night">
                 <option value="One before breakfast">
+                <option value="One after breakfast">
+                <option value="One before meals">
                 <option value="One after meals">
+                <option value="With meals">
+              </datalist>
+              <datalist id="intervalOptions">
+                <option value="Once daily">
+                <option value="Twice daily">
+                <option value="Three times daily">
                 <option value="Once weekly">
                 <option value="Twice weekly">
                 <option value="Every other day">
@@ -325,7 +334,7 @@ function renderOptions() {
   $("msOptions").querySelectorAll("input[type=checkbox]").forEach((cb) => {
     cb.onchange = () => {
       const t = treatments.find((x) => String(x.id) === cb.dataset.id);
-      if (cb.checked) selected.push({ id: t.id, name: t.name, details: t.details || "", freq: "" });
+      if (cb.checked) selected.push({ id: t.id, name: t.name, details: t.details || "", count: "", time: "", interval: "" });
       else selected = selected.filter((s) => s.id !== t.id);
       renderSelected(); render();
     };
@@ -343,10 +352,14 @@ function renderSelected() {
         <div class="sel-head">
           <span class="num">${i + 1}</span>
           <strong>${escapeHtml(s.name)}</strong>
-          <input type="text" class="freq-input" data-i="${i}" list="freqOptions" placeholder="عدد المرات: 1*1" title="عدد المرات — اختر من القائمة أو اكتب" value="${escapeHtml(s.freq || "")}">
           <button type="button" class="icon-btn" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} title="أعلى">▲</button>
           <button type="button" class="icon-btn" data-act="down" data-i="${i}" ${i === selected.length - 1 ? "disabled" : ""} title="أسفل">▼</button>
           <button type="button" class="icon-btn" data-act="del" data-i="${i}" title="حذف">✕</button>
+        </div>
+        <div class="freq-row">
+          <input type="text" class="freq-input" data-i="${i}" data-f="count" list="countOptions" placeholder="العدد 1*1" title="عدد المرات" value="${escapeHtml(s.count || "")}">
+          <input type="text" class="freq-input" data-i="${i}" data-f="time" list="timeOptions" placeholder="حسب الوقت" title="حسب الوقت" value="${escapeHtml(s.time || "")}">
+          <input type="text" class="freq-input" data-i="${i}" data-f="interval" list="intervalOptions" placeholder="على فترات" title="على فترات" value="${escapeHtml(s.interval || "")}">
         </div>
         <textarea data-i="${i}" dir="auto" placeholder="التفاصيل / طريقة الاستعمال">${escapeHtml(s.details)}</textarea>
       </div>`).join("");
@@ -364,8 +377,22 @@ function renderSelected() {
     wrap.querySelectorAll("textarea").forEach((ta) => {
       ta.oninput = () => { selected[+ta.dataset.i].details = ta.value; render(); };
     });
+    // count -> time -> interval: picking a listed value opens the next field.
+    const NEXT = { count: "time", time: "interval" };
     wrap.querySelectorAll(".freq-input").forEach((inp) => {
-      inp.oninput = () => { selected[+inp.dataset.i].freq = inp.value; render(); };
+      inp.oninput = () => {
+        selected[+inp.dataset.i][inp.dataset.f] = inp.value;
+        render();
+        const listed = [...inp.list.options].some((o) => o.value === inp.value);
+        const nextF = NEXT[inp.dataset.f];
+        if (listed && nextF) {
+          const nxt = wrap.querySelector(`.freq-input[data-i="${inp.dataset.i}"][data-f="${nextF}"]`);
+          if (nxt && !nxt.value) {
+            nxt.focus();
+            try { nxt.showPicker(); } catch (e) {}
+          }
+        }
+      };
     });
   }
   renderOptions();
@@ -382,12 +409,19 @@ function render() {
   } else { $("sDay").textContent = $("sMonth").textContent = $("sYear").textContent = ""; }
 
   $("rxList").innerHTML = selected.map((s) => `
-    <li dir="${itemDir(s.name)}"><div class="rx-name"><span>${escapeHtml(s.name)}</span>${(s.freq || "").trim() ? `<span class="rx-freq"><bdi dir="ltr">${escapeHtml(s.freq.trim())}</bdi></span>` : ""}</div>${s.details.trim() ? `<div class="rx-det">${escapeHtml(s.details.trim())}</div>` : ""}</li>`).join("");
+    <li dir="${itemDir(s.name)}"><div class="rx-name">${escapeHtml(s.name)}${doseText(s)}</div>${s.details.trim() ? `<div class="rx-det">${escapeHtml(s.details.trim())}</div>` : ""}</li>`).join("");
   const notes = $("extraNotes").value.trim();
   $("rxNotes").innerHTML = notes
     ? notes.split("\n").map((line) => `<div dir="auto">${escapeHtml(line) || "&nbsp;"}</div>`).join("")
     : "";
   fitBox();
+}
+
+// " - 1*1 - One at night - Once weekly" (empty parts skipped).
+function doseText(s) {
+  const parts = [s.count, s.time, s.interval].map((x) => (x || "").trim()).filter(Boolean);
+  if (!parts.length) return "";
+  return ` <span class="rx-dose">- ${parts.map((p) => `<bdi dir="ltr">${escapeHtml(p)}</bdi>`).join(" - ")}</span>`;
 }
 
 // "ltr" when the name starts with a Latin letter/digit, otherwise "rtl".
