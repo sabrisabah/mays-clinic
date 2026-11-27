@@ -29,6 +29,7 @@ urlpatterns = [
 
     path("dashboard/stats", views.DoctorDashboardStatsView.as_view()),
 
+    path("treatments", views.TreatmentListView.as_view()),
     path("medications/catalog", views.MedicationCatalogView.as_view()),
     path("medications/custom", views.CustomMedicationCreateView.as_view()),
     path("patients/<int:patient_id>/prescriptions", views.PrescriptionListCreateView.as_view()),

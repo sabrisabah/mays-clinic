@@ -10,6 +10,7 @@ from .models import (
     User, Patient, Assessment, NutritionPlan, ProgressEntry, DoctorNote, LabTestEntry,
     MounjaroCorrectionLog, OzempicCorrectionLog, HealthStatusNote,
     MedicationCategory, Medication, MedicationDose, Prescription, PrescriptionItem,
+    Treatment,
     Food, Meal, MealItem,
     Service, ServiceVariant, Invoice, InvoiceItem, AuditLogEntry, NutritionAIRequestLog,
     NutritionAISettings,
@@ -353,6 +354,14 @@ class PrescriptionAdmin(admin.ModelAdmin):
     list_display = ["patient", "prescription_date", "created_by"]
     search_fields = ["patient__file_number", "patient__user__full_name"]
     date_hierarchy = "prescription_date"
+
+
+@admin.register(Treatment)
+class TreatmentAdmin(admin.ModelAdmin):
+    list_display = ["name", "details", "sort_order", "is_active"]
+    list_editable = ["sort_order", "is_active"]
+    list_filter = ["is_active"]
+    search_fields = ["name", "details"]
 
 
 # ---------------- REVENUE / BILLING ----------------

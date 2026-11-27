@@ -22,6 +22,7 @@ from .models import (
     Food, Meal, MealItem,
     Service, ServiceVariant, Invoice, InvoiceItem, AuditLogEntry, NutritionAIRequestLog,
     NutritionAISettings,
+    Treatment,
 )
 from .permissions import IsDoctor, IsClinicStaff
 from .export import build_patient_workbook
@@ -1579,6 +1580,20 @@ class DoctorDashboardStatsView(APIView):
             "diet": diet,
             "fat_burning": fat_burning,
         })
+
+
+# ---------------- TREATMENTS PAGE (صفحة العلاجات) ----------------
+# Simple catalog managed from /admin and printed on the clinic's A5
+# prescription paper from frontend/doctor/treatments.html.
+
+class TreatmentListView(APIView):
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def get(self, request):
+        qs = Treatment.objects.filter(is_active=True).order_by("sort_order", "name")
+        return Response([
+            {"id": t.id, "name": t.name, "details": t.details} for t in qs
+        ])
 
 
 # ---------------- MEDICATIONS / PRESCRIPTIONS (العلاج والوصفة الطبية) ----------------

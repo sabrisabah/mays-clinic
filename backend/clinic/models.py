@@ -672,6 +672,27 @@ class PrescriptionItem(models.Model):
         return f"{self.display_name()} - وصفة #{self.prescription_id}"
 
 
+class Treatment(models.Model):
+    """One entry in the printable treatments list (صفحة العلاجات). Managed
+    from /admin; the doctor picks one or more of these for a patient and
+    prints them inside the Rx box of the clinic's A5 prescription paper.
+    `details` is the default instruction line printed under the name and
+    can be edited per print on the page itself."""
+    name = models.CharField("اسم العلاج", max_length=200)
+    details = models.TextField("التفاصيل / طريقة الاستعمال", blank=True, default="")
+    sort_order = models.PositiveIntegerField("الترتيب", default=0)
+    is_active = models.BooleanField("فعّال", default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+        verbose_name = "علاج"
+        verbose_name_plural = "العلاجات"
+
+    def __str__(self):
+        return self.name
+
+
 class DoctorNote(models.Model):
     """Free-form doctor notes, doctor-only visibility."""
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="notes")

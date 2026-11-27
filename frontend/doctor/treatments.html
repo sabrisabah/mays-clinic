@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>العلاجات — عيادة دكتورة ميس الربيعي</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  .tx-layout { display: grid; grid-template-columns: minmax(320px, 1fr) auto; gap: 18px; align-items: start; }
+  @media (max-width: 1100px) { .tx-layout { grid-template-columns: 1fr; } }
+
+  /* ---------- patient picker ---------- */
+  .picker { position: relative; }
+  .picker input[type=text] { width: 100%; }
+  .picker-results {
+    position: absolute; inset-inline: 0; top: 100%; z-index: 20; background: #fff;
+    border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+    max-height: 260px; overflow-y: auto; display: none;
+  }
+  .picker-results.open { display: block; }
+  .picker-results div { padding: 8px 12px; cursor: pointer; border-bottom: 1px solid var(--border); font-size: .9rem; }
+  .picker-results div:hover { background: var(--primary-light); }
+  .picker-results small { color: var(--muted); }
+  .patient-chip {
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--primary-light); border-radius: 8px; padding: 8px 12px; margin-top: 8px;
+  }
+  .patient-chip.show { display: flex; }
+
+  /* ---------- treatments multi-select dropdown ---------- */
+  .ms { position: relative; }
+  .ms-toggle {
+    width: 100%; text-align: right; background: #fff; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; cursor: pointer; font-family: inherit; font-size: .95rem;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .ms-panel {
+    position: absolute; inset-inline: 0; top: 100%; z-index: 20; background: #fff;
+    border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+    display: none; padding: 8px;
+  }
+  .ms-panel.open { display: block; }
+  .ms-panel input[type=text] { width: 100%; margin-bottom: 6px; }
+  .ms-options { max-height: 280px; overflow-y: auto; }
+  .ms-options label { display: flex; gap: 8px; align-items: flex-start; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
+  .ms-options label:hover { background: var(--primary-light); }
+  .ms-options small { display: block; color: var(--muted); }
+
+  /* ---------- selected list ---------- */
+  .sel-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; background: #fbfcfb; }
+  .sel-head { display: flex; align-items: center; gap: 8px; }
+  .sel-head strong { flex: 1; }
+  .sel-head .num { background: var(--accent); color: #fff; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; }
+  .icon-btn { background: none; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; padding: 2px 8px; font-size: .85rem; }
+  .icon-btn:hover { background: var(--primary-light); }
+  .sel-item textarea { width: 100%; margin-top: 6px; min-height: 38px; font-family: inherit; font-size: .88rem; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+  .empty-hint { color: var(--muted); font-size: .88rem; padding: 6px 2px; }
+  .offset-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .offset-row .field { flex: 1; min-width: 110px; }
+  .overflow-warn { display: none; color: var(--danger); font-weight: 700; font-size: .85rem; margin-top: 8px; }
+  .overflow-warn.show { display: block; }
+
+  /* ---------- A5 sheet ----------
+     All positions are in mm, measured from the clinic's printed A5 paper
+     (148 × 210 mm). The gold Rx box spans x 3–145.3 mm, y 63–190 mm. */
+  .sheet-wrap { background: #e4e7e5; padding: 14px; border-radius: var(--radius); }
+  .sheet {
+    position: relative; width: 148mm; height: 210mm; overflow: hidden;
+    background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.18); color: #111;
+    font-family: "Cairo", "Segoe UI", "Tahoma", sans-serif;
+  }
+  .sheet .lh { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .sheet.hide-lh-screen .lh { opacity: .0; }
+  .sheet .fld { position: absolute; font-size: 12pt; font-weight: 700; line-height: 6mm; height: 6mm; white-space: nowrap; overflow: hidden; }
+  .f-name { right: 16.5mm; top: 46.6mm; width: 70mm; text-align: right; }
+  .f-age  { right: 16.5mm; top: 54.2mm; width: 28mm; text-align: right; }
+  .f-day, .f-month, .f-year { top: 48.6mm; font-size: 10.5pt !important; direction: ltr; text-align: center; }
+  .f-day   { left: 22.5mm; width: 5mm; }
+  .f-month { left: 14.3mm; width: 7mm; }
+  .f-year  { left: 7.9mm;  width: 5mm; text-align: left !important; }
+
+  .rx-box {
+    position: absolute; right: 9mm; left: 9mm; top: 70mm; height: 115mm; overflow: hidden;
+    --s: 1; font-size: calc(12pt * var(--s)); line-height: 1.45;
+  }
+  .rx-box ol { margin: 0; padding: 0; list-style: none; counter-reset: rx; }
+  .rx-box li { counter-increment: rx; margin-bottom: calc(3mm * var(--s)); padding-right: calc(7mm * var(--s)); position: relative; }
+  .rx-box li::before {
+    content: counter(rx) "."; position: absolute; right: 0; top: 0;
+    font-weight: 700; color: #7a5c1e;
+  }
+  .rx-box .rx-name { font-weight: 700; font-size: calc(13pt * var(--s)); }
+  .rx-box .rx-det { font-size: calc(11pt * var(--s)); color: #222; white-space: pre-line; }
+  .rx-box .rx-notes { margin-top: calc(4mm * var(--s)); font-size: calc(11pt * var(--s)); white-space: pre-line; border-top: 1px dashed #b9a06a; padding-top: calc(2mm * var(--s)); }
+  .rx-box .rx-notes:empty { display: none; }
+
+  @page { size: A5 portrait; margin: 0; }
+  @media print {
+    html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; width: 148mm; height: 210mm; overflow: hidden; }
+    .no-print, .topbar { display: none !important; }
+    .container, .tx-layout, .sheet-wrap { display: block !important; margin: 0 !important; padding: 0 !important; background: none !important; max-width: none !important; box-shadow: none !important; }
+    .sheet { box-shadow: none; transform: translate(var(--ox, 0mm), var(--oy, 0mm)); }
+    .sheet .lh { display: none; }
+    .sheet.print-lh .lh { display: block; opacity: 1; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand"><img src="../images/logo.png" alt="شعار عيادة دكتورة ميس الربيعي"> عيادة دكتورة ميس الربيعي — العلاجات</div>
+    <nav>
+      <a id="backLink" href="dashboard.html">⬅ لوحة التحكم</a>
+      <span class="user-chip" id="userChip">...</span>
+      <button class="link" onclick="Auth.logout()">تسجيل الخروج</button>
+    </nav>
+  </div>
+
+  <div class="container">
+    <div class="tx-layout">
+      <!-- ============ CONTROLS ============ -->
+      <div class="no-print">
+        <div class="card">
+          <h2 style="margin-top:0;">💊 العلاجات</h2>
+          <div id="msg"></div>
+
+          <div class="field">
+            <label>١. اختر المريض</label>
+            <div class="picker">
+              <input type="text" id="patientSearch" placeholder="ابحث بالاسم أو رقم الملف أو الهاتف..." autocomplete="off">
+              <div class="picker-results" id="patientResults"></div>
+            </div>
+            <div class="patient-chip" id="patientChip">
+              <span id="patientChipText"></span>
+              <button type="button" class="icon-btn" id="clearPatient">تغيير</button>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top:14px;">
+            <label>٢. اختر العلاجات (يمكن اختيار أكثر من علاج)</label>
+            <div class="ms">
+              <button type="button" class="ms-toggle" id="msToggle"><span id="msLabel">اختر من القائمة...</span><span>▾</span></button>
+              <div class="ms-panel" id="msPanel">
+                <input type="text" id="msSearch" placeholder="بحث في العلاجات..." autocomplete="off">
+                <div class="ms-options" id="msOptions"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top:14px;">
+            <label>العلاجات المختارة (بالترتيب الذي ستُطبع به — يمكن تعديل التفاصيل)</label>
+            <div id="selectedList"><div class="empty-hint">لم يتم اختيار أي علاج بعد.</div></div>
+          </div>
+
+          <div class="field" style="margin-top:14px;">
+            <label>ملاحظات إضافية (اختياري — تُطبع أسفل العلاجات)</label>
+            <textarea id="extraNotes" rows="2" style="width:100%; font-family:inherit;"></textarea>
+          </div>
+
+          <div class="grid" style="margin-top:6px;">
+            <div class="field"><label>التاريخ</label><input type="date" id="rxDate"></div>
+            <div class="field"><label>العمر (يمكن تعديله)</label><input type="text" id="ageOverride" placeholder="—"></div>
+          </div>
+
+          <div class="overflow-warn" id="overflowWarn">⚠ المحتوى أطول من مربع Rx — قلّل عدد العلاجات أو اختصر التفاصيل.</div>
+
+          <div class="btn-row" style="margin-top:14px;">
+            <button type="button" class="btn" id="printBtn">🖨 طباعة (A5)</button>
+            <button type="button" class="btn secondary" id="resetBtn">مسح</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">إعدادات الطباعة</h3>
+          <label class="check-item"><input type="checkbox" id="printLh"> طباعة الترويسة أيضاً (عند الطباعة على ورق أبيض)</label>
+          <p class="empty-hint" style="margin:6px 0 10px;">بدون هذا الخيار يُطبع النص فقط ليقع داخل ورقة العيادة المطبوعة مسبقاً.</p>
+          <div class="offset-row">
+            <div class="field"><label>إزاحة أفقية (مم)</label><input type="number" id="offX" step="0.5" value="0"></div>
+            <div class="field"><label>إزاحة عمودية (مم)</label><input type="number" id="offY" step="0.5" value="0"></div>
+          </div>
+          <p class="empty-hint" style="margin:6px 0 0;">إذا وقع النص منزاحاً عن المربع في طابعتك، عدّل الإزاحة (موجب = يمين/أسفل). تُحفظ على هذا الجهاز. اطبع بحجم A5 وبدون هوامش وبمقياس 100%.</p>
+        </div>
+      </div>
+
+      <!-- ============ A5 SHEET ============ -->
+      <div class="sheet-wrap">
+        <div class="sheet" id="sheet">
+          <img class="lh" src="../images/rx-letterhead.jpg" alt="">
+          <div class="fld f-name" id="sName"></div>
+          <div class="fld f-age" id="sAge"></div>
+          <div class="fld f-day" id="sDay"></div>
+          <div class="fld f-month" id="sMonth"></div>
+          <div class="fld f-year" id="sYear"></div>
+          <div class="rx-box" id="rxBox">
+            <ol id="rxList"></ol>
+            <div class="rx-notes" id="rxNotes"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script src="../js/api.js"></script>
+<script>
+if (!requireRole(["doctor", "secretary"])) { throw new Error("redirect"); }
+const role = Auth.getRole();
+refreshUserChip("userChip", role === "doctor" ? "د. " + Auth.getName() : Auth.getName());
+document.getElementById("backLink").href = rootPath() + dashboardPathForRole(role);
+
+const $ = (id) => document.getElementById(id);
+const msgEl = $("msg");
+
+function escapeHtml(s) {
+  const div = document.createElement("div");
+  div.textContent = s == null ? "" : String(s);
+  return div.innerHTML;
+}
+function showMsg(text, type = "error") {
+  msgEl.innerHTML = text ? `<div class="msg ${type}">${escapeHtml(text)}</div>` : "";
+}
+
+// ---------------- state ----------------
+let treatments = [];      // catalog from /api/treatments
+let selected = [];        // [{id, name, details}] in print order
+let patient = null;       // {patient_id, full_name, age, file_number}
+
+// ---------------- patient picker ----------------
+let searchTimer = null;
+$("patientSearch").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim();
+  if (q.length < 1) { $("patientResults").classList.remove("open"); return; }
+  searchTimer = setTimeout(() => searchPatients(q), 300);
+});
+async function searchPatients(q) {
+  try {
+    const list = await apiFetch(`/api/patients?search=${encodeURIComponent(q)}`);
+    const box = $("patientResults");
+    box.innerHTML = list.length
+      ? list.slice(0, 30).map((p) => `<div data-id="${p.patient_id}">${escapeHtml(p.full_name)} <small>— ملف ${escapeHtml(p.file_number)}${p.age ? " — " + p.age + " سنة" : ""}</small></div>`).join("")
+      : `<div style="cursor:default;color:var(--muted)">لا توجد نتائج</div>`;
+    box.classList.add("open");
+    box.querySelectorAll("[data-id]").forEach((el) => {
+      el.onclick = () => selectPatient(list.find((p) => String(p.patient_id) === el.dataset.id));
+    });
+  } catch (err) { showMsg(err.message); }
+}
+function selectPatient(p) {
+  patient = p;
+  $("patientResults").classList.remove("open");
+  $("patientSearch").value = "";
+  $("patientSearch").style.display = p ? "none" : "";
+  $("patientChip").classList.toggle("show", !!p);
+  $("patientChipText").textContent = p ? `${p.full_name} — ملف ${p.file_number}` : "";
+  $("ageOverride").value = p && p.age ? p.age : "";
+  render();
+}
+$("clearPatient").onclick = () => { selectPatient(null); $("patientSearch").focus(); };
+
+// ---------------- treatments dropdown ----------------
+$("msToggle").onclick = (e) => {
+  e.stopPropagation();
+  $("msPanel").classList.toggle("open");
+  if ($("msPanel").classList.contains("open")) $("msSearch").focus();
+};
+$("msPanel").addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("click", () => {
+  $("msPanel").classList.remove("open");
+  $("patientResults").classList.remove("open");
+});
+$("msSearch").addEventListener("input", renderOptions);
+
+function renderOptions() {
+  const q = $("msSearch").value.trim().toLowerCase();
+  const list = treatments.filter((t) => !q || t.name.toLowerCase().includes(q) || (t.details || "").toLowerCase().includes(q));
+  $("msOptions").innerHTML = list.length
+    ? list.map((t) => `
+        <label><input type="checkbox" data-id="${t.id}" ${selected.some((s) => s.id === t.id) ? "checked" : ""}>
+          <span>${escapeHtml(t.name)}${t.details ? `<small>${escapeHtml(t.details)}</small>` : ""}</span></label>`).join("")
+    : `<div class="empty-hint">${treatments.length ? "لا توجد نتائج" : "لا توجد علاجات بعد — أضفها من لوحة الإدارة (Django admin) ← العلاجات."}</div>`;
+  $("msOptions").querySelectorAll("input[type=checkbox]").forEach((cb) => {
+    cb.onchange = () => {
+      const t = treatments.find((x) => String(x.id) === cb.dataset.id);
+      if (cb.checked) selected.push({ id: t.id, name: t.name, details: t.details || "" });
+      else selected = selected.filter((s) => s.id !== t.id);
+      renderSelected(); render();
+    };
+  });
+  $("msLabel").textContent = selected.length ? `تم اختيار ${selected.length} علاج` : "اختر من القائمة...";
+}
+
+function renderSelected() {
+  const wrap = $("selectedList");
+  if (!selected.length) {
+    wrap.innerHTML = `<div class="empty-hint">لم يتم اختيار أي علاج بعد.</div>`;
+  } else {
+    wrap.innerHTML = selected.map((s, i) => `
+      <div class="sel-item">
+        <div class="sel-head">
+          <span class="num">${i + 1}</span>
+          <strong>${escapeHtml(s.name)}</strong>
+          <button type="button" class="icon-btn" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} title="أعلى">▲</button>
+          <button type="button" class="icon-btn" data-act="down" data-i="${i}" ${i === selected.length - 1 ? "disabled" : ""} title="أسفل">▼</button>
+          <button type="button" class="icon-btn" data-act="del" data-i="${i}" title="حذف">✕</button>
+        </div>
+        <textarea data-i="${i}" placeholder="التفاصيل / طريقة الاستعمال">${escapeHtml(s.details)}</textarea>
+      </div>`).join("");
+    wrap.querySelectorAll("button[data-act]").forEach((b) => {
+      b.onclick = () => {
+        const i = +b.dataset.i;
+        if (b.dataset.act === "del") selected.splice(i, 1);
+        else {
+          const j = b.dataset.act === "up" ? i - 1 : i + 1;
+          [selected[i], selected[j]] = [selected[j], selected[i]];
+        }
+        renderSelected(); render();
+      };
+    });
+    wrap.querySelectorAll("textarea").forEach((ta) => {
+      ta.oninput = () => { selected[+ta.dataset.i].details = ta.value; render(); };
+    });
+  }
+  renderOptions();
+}
+
+// ---------------- sheet rendering ----------------
+function render() {
+  $("sName").textContent = patient ? patient.full_name : "";
+  $("sAge").textContent = $("ageOverride").value.trim();
+  const d = $("rxDate").value; // yyyy-mm-dd
+  if (d) {
+    const [y, m, day] = d.split("-");
+    $("sDay").textContent = day; $("sMonth").textContent = m; $("sYear").textContent = y.slice(2);
+  } else { $("sDay").textContent = $("sMonth").textContent = $("sYear").textContent = ""; }
+
+  $("rxList").innerHTML = selected.map((s) => `
+    <li><div class="rx-name">${escapeHtml(s.name)}</div>${s.details.trim() ? `<div class="rx-det">${escapeHtml(s.details.trim())}</div>` : ""}</li>`).join("");
+  $("rxNotes").textContent = $("extraNotes").value.trim();
+  fitBox();
+}
+
+// Shrink the text step by step until it fits inside the Rx box.
+function fitBox() {
+  const box = $("rxBox");
+  let s = 1;
+  box.style.setProperty("--s", s);
+  while (box.scrollHeight > box.clientHeight + 1 && s > 0.6) {
+    s = Math.round((s - 0.05) * 100) / 100;
+    box.style.setProperty("--s", s);
+  }
+  $("overflowWarn").classList.toggle("show", box.scrollHeight > box.clientHeight + 1);
+}
+
+["extraNotes", "rxDate", "ageOverride"].forEach((id) => $(id).addEventListener("input", render));
+
+// ---------------- print settings ----------------
+const OFF_KEY = "mays_rx_offset";
+function applyPrintSettings() {
+  const sheet = $("sheet");
+  sheet.classList.toggle("print-lh", $("printLh").checked);
+  sheet.style.setProperty("--ox", (parseFloat($("offX").value) || 0) + "mm");
+  sheet.style.setProperty("--oy", (parseFloat($("offY").value) || 0) + "mm");
+  try {
+    localStorage.setItem(OFF_KEY, JSON.stringify({ x: $("offX").value, y: $("offY").value, lh: $("printLh").checked }));
+  } catch (e) {}
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(OFF_KEY) || "null");
+  if (saved) { $("offX").value = saved.x || 0; $("offY").value = saved.y || 0; $("printLh").checked = !!saved.lh; }
+} catch (e) {}
+["offX", "offY", "printLh"].forEach((id) => $(id).addEventListener("input", applyPrintSettings));
+$("printLh").addEventListener("change", applyPrintSettings);
+
+$("printBtn").onclick = () => {
+  if (!selected.length) { showMsg("اختر علاجاً واحداً على الأقل قبل الطباعة."); return; }
+  if (!patient && !confirm("لم يتم اختيار مريض. هل تريد الطباعة بدون اسم؟")) return;
+  showMsg("");
+  applyPrintSettings();
+  window.print();
+};
+$("resetBtn").onclick = () => {
+  selected = []; $("extraNotes").value = "";
+  selectPatient(null); renderSelected();
+};
+
+// ---------------- init ----------------
+(async function init() {
+  const today = new Date();
+  $("rxDate").value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  applyPrintSettings();
+  render();
+  try {
+    treatments = await apiFetch("/api/treatments");
+    renderOptions();
+  } catch (err) { showMsg(err.message); }
+
+  // Opened from a patient's file: treatments.html?patient=ID
+  const pid = new URLSearchParams(location.search).get("patient");
+  if (pid) {
+    try {
+      const list = await apiFetch(`/api/patients`);
+      const p = list.find((x) => String(x.patient_id) === pid);
+      if (p) selectPatient(p);
+    } catch (err) { showMsg(err.message); }
+  }
+})();
+</script>
+</body>
+</html>
