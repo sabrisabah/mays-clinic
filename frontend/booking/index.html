@@ -48,6 +48,7 @@
   .card .lead { color: var(--muted); margin: 0 0 20px; font-size: .95rem; }
 
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; }
   .field { margin-bottom: 16px; }
   .field label, .legend { display: block; font-weight: 700; color: var(--green-dark); margin-bottom: 6px; font-size: .97rem; }
   .req { color: var(--gold); margin-inline-start: 2px; }
@@ -132,6 +133,7 @@
     .layout { padding: 10px 12px 28px; }
     .card { padding: 22px 16px 18px; border-radius: 20px; }
     .grid2 { grid-template-columns: 1fr; }
+    .grid3 { grid-template-columns: 1fr; }
     .visit-types { gap: 10px; }
     .vt .box { min-height: 96px; padding: 12px 8px; }
   }
@@ -160,10 +162,22 @@
         <h2>طلب حجز موعد</h2>
         <p class="lead">الحقول المعلّمة بـ <span class="req">*</span> مطلوبة. لا تُطلب منك أي معلومات طبية في هذه المرحلة.</p>
 
-        <div class="field" data-f="full_name">
-          <label for="full_name">الاسم الكامل<span class="req">*</span></label>
-          <input type="text" id="full_name" name="full_name" autocomplete="name" maxlength="120" required>
-          <div class="err"></div>
+        <div class="grid3">
+          <div class="field" data-f="name_first">
+            <label for="name_first">الاسم<span class="req">*</span></label>
+            <input type="text" id="name_first" name="name_first" autocomplete="given-name" maxlength="40" required>
+            <div class="err"></div>
+          </div>
+          <div class="field" data-f="name_father">
+            <label for="name_father">اسم الأب<span class="req">*</span></label>
+            <input type="text" id="name_father" name="name_father" maxlength="40" required>
+            <div class="err"></div>
+          </div>
+          <div class="field" data-f="name_grandfather">
+            <label for="name_grandfather">اسم الجد</label>
+            <input type="text" id="name_grandfather" name="name_grandfather" maxlength="40">
+            <div class="err"></div>
+          </div>
         </div>
 
         <div class="grid2">
@@ -293,6 +307,7 @@
   }
   function fieldEl(name) { return form.querySelector('[data-f="' + name + '"]'); }
   function setErr(name, msg) {
+    if (name === "full_name") name = "name_first";
     var f = fieldEl(name); if (!f) return false;
     f.classList.add("has-error"); f.querySelector(".err").textContent = msg; return true;
   }
@@ -355,12 +370,16 @@
     proofInput.value = ""; document.getElementById("preview").classList.remove("show");
   });
 
+  function namePart(k) { return form[k].value.trim().replace(/\s+/g, " "); }
+  function fullName() {
+    return ["name_first", "name_father", "name_grandfather"].map(namePart).filter(Boolean).join(" ");
+  }
+
   function clientValidate() {
     var ok = true, first = null;
     function bad(n, m) { setErr(n, m); ok = false; first = first || n; }
-    var name = form.full_name.value.trim().replace(/\s+/g, " ");
-    if (!name) bad("full_name", "الاسم الكامل مطلوب");
-    else if (name.split(" ").length < 2) bad("full_name", "الرجاء إدخال الاسم الكامل (الاسم واسم الأب على الأقل)");
+    if (namePart("name_first").length < 2) bad("name_first", "الاسم مطلوب");
+    if (namePart("name_father").length < 2) bad("name_father", "اسم الأب مطلوب");
     var age = form.age.value.trim().replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); });
     if (!/^\d{1,3}$/.test(age) || +age < 1 || +age > 110) bad("age", "أدخل العمر بالسنوات (رقم صحيح)");
     var ph = form.phone.value.replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); }).replace(/[\s\-().]/g, "");
@@ -386,7 +405,8 @@
     document.getElementById("submitText").textContent = "جارٍ الإرسال…";
 
     var fd = new FormData();
-    ["full_name", "age", "phone", "governorate", "area", "requested_date", "notes", "website"].forEach(function (k) { fd.append(k, form[k].value); });
+    fd.append("full_name", fullName());
+    ["age", "phone", "governorate", "area", "requested_date", "notes", "website"].forEach(function (k) { fd.append(k, form[k].value); });
     fd.append("visit_type", form.visit_type.value);
     fd.append("consent", form.consent.checked ? "true" : "false");
     fd.append("idempotency_key", idemKey());
