@@ -84,9 +84,11 @@
     --s: 1; font-size: calc(12pt * var(--s)); line-height: 1.45;
   }
   .rx-box ol { margin: 0; padding: 0; list-style: none; counter-reset: rx; }
-  .rx-box li { counter-increment: rx; margin-bottom: calc(3mm * var(--s)); padding-right: calc(7mm * var(--s)); position: relative; }
+  /* Each item takes the direction of its own text: English names sit on
+     the left (number on the left), Arabic names on the right. */
+  .rx-box li { counter-increment: rx; margin-bottom: calc(3mm * var(--s)); padding-inline-start: calc(7mm * var(--s)); position: relative; text-align: start; }
   .rx-box li::before {
-    content: counter(rx) "."; position: absolute; right: 0; top: 0;
+    content: counter(rx) "."; position: absolute; inset-inline-start: 0; top: 0;
     font-weight: 700; color: #7a5c1e;
   }
   .rx-box .rx-name { font-weight: 700; font-size: calc(13pt * var(--s)); }
@@ -321,7 +323,7 @@ function renderSelected() {
           <button type="button" class="icon-btn" data-act="down" data-i="${i}" ${i === selected.length - 1 ? "disabled" : ""} title="أسفل">▼</button>
           <button type="button" class="icon-btn" data-act="del" data-i="${i}" title="حذف">✕</button>
         </div>
-        <textarea data-i="${i}" placeholder="التفاصيل / طريقة الاستعمال">${escapeHtml(s.details)}</textarea>
+        <textarea data-i="${i}" dir="auto" placeholder="التفاصيل / طريقة الاستعمال">${escapeHtml(s.details)}</textarea>
       </div>`).join("");
     wrap.querySelectorAll("button[data-act]").forEach((b) => {
       b.onclick = () => {
@@ -352,12 +354,18 @@ function render() {
   } else { $("sDay").textContent = $("sMonth").textContent = $("sYear").textContent = ""; }
 
   $("rxList").innerHTML = selected.map((s) => `
-    <li><div class="rx-name">${escapeHtml(s.name)}</div>${s.details.trim() ? `<div class="rx-det">${escapeHtml(s.details.trim())}</div>` : ""}</li>`).join("");
+    <li dir="${itemDir(s.name)}"><div class="rx-name">${escapeHtml(s.name)}</div>${s.details.trim() ? `<div class="rx-det">${escapeHtml(s.details.trim())}</div>` : ""}</li>`).join("");
   const notes = $("extraNotes").value.trim();
   $("rxNotes").innerHTML = notes
     ? notes.split("\n").map((line) => `<div dir="auto">${escapeHtml(line) || "&nbsp;"}</div>`).join("")
     : "";
   fitBox();
+}
+
+// "ltr" when the name starts with a Latin letter/digit, otherwise "rtl".
+function itemDir(text) {
+  const m = String(text || "").match(/[A-Za-z\u0600-\u06FF]/);
+  return m && /[A-Za-z]/.test(m[0]) ? "ltr" : "rtl";
 }
 
 // Shrink the text step by step until it fits inside the Rx box.
