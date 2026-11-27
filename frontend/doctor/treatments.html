@@ -93,6 +93,21 @@
   .rx-box .rx-det { font-size: calc(11pt * var(--s)); color: #222; white-space: pre-line; }
   .rx-box .rx-notes { margin-top: calc(4mm * var(--s)); font-size: calc(11pt * var(--s)); white-space: pre-line; border-top: 1px dashed #b9a06a; padding-top: calc(2mm * var(--s)); }
   .rx-box .rx-notes:empty { display: none; }
+  .rx-box .rx-notes div { text-align: start; unicode-bidi: plaintext; }
+
+  /* ---------- quick search inside the notes field ---------- */
+  .ac-wrap { position: relative; }
+  .ac-wrap textarea { width: 100%; font-family: inherit; text-align: start; unicode-bidi: plaintext; }
+  .ac-list {
+    position: absolute; inset-inline: 0; top: 100%; z-index: 25; background: #fff;
+    border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+    max-height: 220px; overflow-y: auto; display: none;
+  }
+  .ac-list.open { display: block; }
+  .ac-list div { padding: 7px 12px; cursor: pointer; border-bottom: 1px solid var(--border); font-size: .9rem; }
+  .ac-list div small { color: var(--muted); margin-inline-start: 6px; }
+  .ac-list div.active, .ac-list div:hover { background: var(--primary-light); }
+  .ac-list mark { background: #f3e4bd; padding: 0; }
 
   @page { size: A5 portrait; margin: 0; }
   @media print {
@@ -154,7 +169,10 @@
 
           <div class="field" style="margin-top:14px;">
             <label>ملاحظات إضافية (اختياري — تُطبع أسفل العلاجات)</label>
-            <textarea id="extraNotes" rows="2" style="width:100%; font-family:inherit;"></textarea>
+            <div class="ac-wrap">
+              <textarea id="extraNotes" rows="2" dir="auto" placeholder="اكتب أول حرفين من اسم أي علاج لتظهر الاقتراحات..."></textarea>
+              <div class="ac-list" id="acList"></div>
+            </div>
           </div>
 
           <div class="grid" style="margin-top:6px;">
@@ -335,7 +353,10 @@ function render() {
 
   $("rxList").innerHTML = selected.map((s) => `
     <li><div class="rx-name">${escapeHtml(s.name)}</div>${s.details.trim() ? `<div class="rx-det">${escapeHtml(s.details.trim())}</div>` : ""}</li>`).join("");
-  $("rxNotes").textContent = $("extraNotes").value.trim();
+  const notes = $("extraNotes").value.trim();
+  $("rxNotes").innerHTML = notes
+    ? notes.split("\n").map((line) => `<div dir="auto">${escapeHtml(line) || "&nbsp;"}</div>`).join("")
+    : "";
   fitBox();
 }
 
@@ -352,6 +373,71 @@ function fitBox() {
 }
 
 ["extraNotes", "rxDate", "ageOverride"].forEach((id) => $(id).addEventListener("input", render));
+
+// ---------------- quick search in the notes field ----------------
+// Typing 2+ letters of any word shows matching treatment names; picking one
+// replaces that word with the full name.
+const notesEl = $("extraNotes");
+const acList = $("acList");
+let acMatches = [], acIndex = -1, acRange = null;
+
+function currentWord() {
+  const pos = notesEl.selectionStart;
+  const before = notesEl.value.slice(0, pos);
+  const m = before.match(/[^\s،,.؛;:()]+$/);
+  if (!m) return null;
+  return { word: m[0], start: pos - m[0].length, end: pos };
+}
+function closeAc() { acList.classList.remove("open"); acMatches = []; acIndex = -1; }
+function highlight(name, q) {
+  const i = name.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return escapeHtml(name);
+  return escapeHtml(name.slice(0, i)) + "<mark>" + escapeHtml(name.slice(i, i + q.length)) + "</mark>" + escapeHtml(name.slice(i + q.length));
+}
+function updateAc() {
+  const w = currentWord();
+  if (!w || w.word.length < 2 || !treatments.length) { closeAc(); return; }
+  const q = w.word.toLowerCase();
+  const starts = treatments.filter((t) => t.name.toLowerCase().startsWith(q));
+  const contains = treatments.filter((t) => !t.name.toLowerCase().startsWith(q) && t.name.toLowerCase().includes(q));
+  acMatches = starts.concat(contains).slice(0, 10);
+  if (!acMatches.length) { closeAc(); return; }
+  acRange = w; acIndex = 0;
+  acList.innerHTML = acMatches.map((t, i) =>
+    `<div data-i="${i}" class="${i === 0 ? "active" : ""}" dir="auto">${highlight(t.name, w.word)}${t.details ? `<small>${escapeHtml(t.details)}</small>` : ""}</div>`).join("");
+  acList.classList.add("open");
+  acList.querySelectorAll("[data-i]").forEach((el) => {
+    el.onmousedown = (e) => { e.preventDefault(); pickAc(+el.dataset.i); };
+  });
+}
+function pickAc(i) {
+  const t = acMatches[i];
+  if (!t || !acRange) return;
+  const v = notesEl.value;
+  const after = v.slice(acRange.end);
+  const insert = t.name + (after.startsWith(" ") ? "" : " ");
+  notesEl.value = v.slice(0, acRange.start) + insert + after;
+  const caret = acRange.start + insert.length;
+  notesEl.focus();
+  notesEl.setSelectionRange(caret, caret);
+  closeAc();
+  render();
+}
+notesEl.addEventListener("input", updateAc);
+notesEl.addEventListener("click", updateAc);
+notesEl.addEventListener("blur", () => setTimeout(closeAc, 150));
+notesEl.addEventListener("keydown", (e) => {
+  if (!acList.classList.contains("open")) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    acIndex = (acIndex + (e.key === "ArrowDown" ? 1 : -1) + acMatches.length) % acMatches.length;
+    acList.querySelectorAll("[data-i]").forEach((el, i) => el.classList.toggle("active", i === acIndex));
+  } else if (e.key === "Enter" || e.key === "Tab") {
+    e.preventDefault(); pickAc(acIndex);
+  } else if (e.key === "Escape") {
+    closeAc();
+  }
+});
 
 // ---------------- print settings ----------------
 const OFF_KEY = "mays_rx_offset";
