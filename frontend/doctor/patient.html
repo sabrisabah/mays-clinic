@@ -38,6 +38,7 @@
       <a href="#" class="tab-link" data-tab="labtests">متابعة التحاليل</a>
       <a href="#" class="tab-link" data-tab="mounjaro">متابعة المونجارو</a>
       <a href="#" class="tab-link" data-tab="progress">متابعة التقدم</a>
+      <a href="#" class="tab-link" data-tab="txhistory">تاريخ العلاجات</a>
       <a href="#" class="tab-link" data-tab="notes">ملاحظات الطبيب</a>
     </div>
 
@@ -752,6 +753,18 @@
         <h3>🔹 سجل زيارات المتابعة</h3>
         <div id="progressNextVisit" style="margin-bottom:14px;"></div>
         <div id="progressTableWrap"></div>
+      </div>
+    </div>
+
+    <!-- TREATMENT HISTORY TAB — every sheet printed for this patient from
+         treatments.html (saved automatically on print), newest first. -->
+    <div class="tab-panel" id="tab-txhistory" style="display:none;">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h3 style="margin:0;">🔹 تاريخ العلاجات (History of Treatment)</h3>
+          <a id="newTxLink" class="btn small" href="treatments.html">💉 كتابة علاجات جديدة</a>
+        </div>
+        <div id="txHistoryWrap" style="margin-top:12px;"></div>
       </div>
     </div>
 
@@ -2937,6 +2950,40 @@ async function deleteProgress(entryId) {
   loadProgress();
 }
 
+async function loadTxHistory() {
+  document.getElementById("newTxLink").href = `treatments.html?patient=${patientId}`;
+  const wrap = document.getElementById("txHistoryWrap");
+  const recs = await apiFetch(`/api/patients/${patientId}/treatment-records`);
+  if (!recs.length) {
+    wrap.innerHTML = `<div class="empty-state">لا توجد علاجات مسجّلة بعد — تُحفظ هنا تلقائياً عند طباعة العلاجات لهذا المريض من صفحة العلاجات.</div>`;
+    return;
+  }
+  wrap.innerHTML = recs.map((r) => `
+    <div class="note-item" style="margin-bottom:10px;">
+      <div class="meta" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+        <span>📅 <b>${escapeHtml(r.rx_date)}</b>${r.created_by ? " — " + escapeHtml(r.created_by) : ""}</span>
+        <span class="btn-row" style="margin:0;">
+          <a class="btn small secondary" href="treatments.html?patient=${patientId}&from=${r.id}">إعادة استخدام / طباعة</a>
+          ${role === "doctor" ? `<button type="button" class="btn small danger" onclick="deleteTxRecord(${r.id})">حذف</button>` : ""}
+        </span>
+      </div>
+      <ol style="margin:8px 0 0; padding-inline-start:22px;">
+        ${r.items.map((it) => {
+          const dose = [it.count, it.time, it.interval].filter(Boolean).join(" - ");
+          return `<li style="margin-bottom:4px;"><b dir="auto">${escapeHtml(it.name)}</b>${dose ? ` <span dir="ltr" style="color:var(--muted);">— ${escapeHtml(dose)}</span>` : ""}${it.details ? `<div dir="auto" style="font-size:.88rem; white-space:pre-line;">${escapeHtml(it.details)}</div>` : ""}</li>`;
+        }).join("")}
+      </ol>
+      ${r.extra_notes ? `<div dir="auto" style="margin-top:6px; font-size:.88rem; white-space:pre-line; border-top:1px dashed var(--border); padding-top:6px;">📝 ${escapeHtml(r.extra_notes)}</div>` : ""}
+    </div>`).join("");
+}
+async function deleteTxRecord(id) {
+  if (!confirm("حذف هذا السجل من تاريخ العلاجات؟")) return;
+  try {
+    await apiFetch(`/api/patients/${patientId}/treatment-records/${id}`, { method: "DELETE" });
+    loadTxHistory();
+  } catch (err) { showMsg(msgEl, err.message, "error"); }
+}
+
 async function loadNotes() {
   const notes = await apiFetch(`/api/patients/${patientId}/notes`);
   const wrap = document.getElementById("notesWrap");
@@ -3618,6 +3665,7 @@ document.getElementById("current_weight").addEventListener("input", () => {
     await loadRx();
     await loadMounjaro();
     await loadProgress();
+    await loadTxHistory();
     if (role !== "secretary") {
       await loadNpFoods();
       await loadNutritionPlans();

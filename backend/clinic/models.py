@@ -941,3 +941,26 @@ class AuditLogEntry(models.Model):
 
     def __str__(self):
         return f"{self.action} - {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class TreatmentRecord(models.Model):
+    """One printed treatments sheet for a patient (من صفحة العلاجات). Saved
+    automatically when the doctor/secretary prints with a patient selected,
+    so the doctor can later open the patient's file and see everything that
+    was prescribed ("تاريخ العلاجات"). `items` is a snapshot list of
+    {name, count, time, interval, details} exactly as printed — a snapshot,
+    not a FK, so later edits to the Treatment catalog never rewrite history."""
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="treatment_records")
+    rx_date = models.DateField("تاريخ الوصفة")
+    items = models.JSONField("العلاجات", default=list, blank=True)
+    extra_notes = models.TextField("ملاحظات إضافية", blank=True, default="")
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="treatment_records_written")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-rx_date", "-created_at"]
+        verbose_name = "علاجات مطبوعة لمريض"
+        verbose_name_plural = "تاريخ العلاجات"
+
+    def __str__(self):
+        return f"{self.patient.file_number} - {self.rx_date}"

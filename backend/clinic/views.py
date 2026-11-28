@@ -22,7 +22,7 @@ from .models import (
     Food, Meal, MealItem,
     Service, ServiceVariant, Invoice, InvoiceItem, AuditLogEntry, NutritionAIRequestLog,
     NutritionAISettings,
-    Treatment,
+    Treatment, TreatmentRecord,
 )
 from .permissions import IsDoctor, IsClinicStaff
 from .export import build_patient_workbook
@@ -1594,6 +1594,71 @@ class TreatmentListView(APIView):
         return Response([
             {"id": t.id, "name": t.name, "details": t.details} for t in qs
         ])
+
+
+def _treatment_record_json(r):
+    return {
+        "id": r.id,
+        "rx_date": r.rx_date.isoformat(),
+        "items": r.items or [],
+        "extra_notes": r.extra_notes,
+        "created_by": r.created_by.full_name if r.created_by_id else "",
+        "created_at": r.created_at.isoformat(),
+    }
+
+
+class TreatmentRecordListView(APIView):
+    """تاريخ العلاجات — every treatments sheet printed for this patient.
+    GET: doctor + secretary. POST: saved automatically by treatments.html
+    when printing with a patient selected (doctor + secretary)."""
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+    ITEM_FIELDS = ("name", "count", "time", "interval", "details")
+
+    def get(self, request, patient_id):
+        patient = get_patient_or_403(request, patient_id)
+        qs = patient.treatment_records.select_related("created_by")
+        return Response([_treatment_record_json(r) for r in qs])
+
+    def post(self, request, patient_id):
+        patient = get_patient_or_403(request, patient_id)
+        raw_items = request.data.get("items") or []
+        if not isinstance(raw_items, list):
+            raise ValidationError({"items": "صيغة غير صحيحة"})
+        items = []
+        for it in raw_items[:50]:
+            if not isinstance(it, dict):
+                continue
+            clean = {f: str(it.get(f) or "").strip()[:2000] for f in self.ITEM_FIELDS}
+            if clean["name"]:
+                items.append(clean)
+        if not items:
+            raise ValidationError({"items": "اختر علاجاً واحداً على الأقل"})
+        rx_date = request.data.get("rx_date")
+        try:
+            rx_date = datetime.strptime(str(rx_date), "%Y-%m-%d").date() if rx_date else timezone.localdate()
+        except ValueError:
+            raise ValidationError({"rx_date": "تاريخ غير صحيح"})
+        record = TreatmentRecord.objects.create(
+            patient=patient,
+            rx_date=rx_date,
+            items=items,
+            extra_notes=(request.data.get("extra_notes") or "").strip()[:5000],
+            created_by=request.user,
+        )
+        return Response(_treatment_record_json(record), status=status.HTTP_201_CREATED)
+
+
+class TreatmentRecordDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def delete(self, request, patient_id, record_id):
+        if request.user.role != "doctor":
+            raise PermissionDenied("هذا الإجراء متاح للطبيب فقط")
+        patient = get_patient_or_403(request, patient_id)
+        deleted, _ = TreatmentRecord.objects.filter(id=record_id, patient=patient).delete()
+        if not deleted:
+            raise NotFound("السجل غير موجود")
+        return Response({"ok": True})
 
 
 # ---------------- MEDICATIONS / PRESCRIPTIONS (العلاج والوصفة الطبية) ----------------
