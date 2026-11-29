@@ -120,7 +120,10 @@
     html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; width: 148mm; height: 210mm; overflow: hidden; }
     .no-print, .topbar { display: none !important; }
     .container, .tx-layout, .sheet-wrap { display: block !important; margin: 0 !important; padding: 0 !important; background: none !important; max-width: none !important; box-shadow: none !important; }
-    .sheet { box-shadow: none; transform: translate(var(--ox, 0mm), var(--oy, 0mm)); }
+    /* Pin the sheet to the page's top-left corner. Without this, the RTL page
+       pushes the sheet to the right edge whenever the print paper is wider
+       than A5 (e.g. the printer is set to A4), so the text lands off-box. */
+    .sheet { position: absolute; top: 0; left: 0; box-shadow: none; transform: translate(var(--ox, 0mm), var(--oy, 0mm)); }
     .sheet .lh { display: none; }
     .sheet.print-lh .lh { display: block; opacity: 1; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
