@@ -186,6 +186,11 @@ def build_patient_workbook(patient):
         ws.append([_fmt_dt(e.date), e.weight, e.dose_mg, e.get_pen_strength_display() if e.pen_strength else "", e.notes, _who(e.created_by)])
     _autosize(ws)
 
+    ws = _new_sheet(wb, "جرعات ريتاتروتايد", ["التاريخ", "الوزن", "الجرعة (ملغم)", "ملاحظات", "أُدخل بواسطة"])
+    for e in patient.retatrutide_doses.select_related("created_by").all():
+        ws.append([_fmt_dt(e.date), e.weight, e.dose_mg, e.notes, _who(e.created_by)])
+    _autosize(ws)
+
     # ---- 8. متابعة التحاليل ----
     ws = _new_sheet(wb, "متابعة التحاليل", ["التاريخ", "نتائج التحاليل", "ملاحظات أخرى", "أُدخل بواسطة"])
     for e in patient.lab_test_entries.select_related("created_by").order_by("-date"):
@@ -306,6 +311,7 @@ def build_all_patients_workbook(patients):
             "progress_entries__created_by",
             "mounjaro_doses__created_by",
             "ozempic_doses__created_by",
+            "retatrutide_doses__created_by",
             "lab_test_entries__created_by",
             "prescriptions__created_by", "prescriptions__items__medication", "prescriptions__items__medication_dose",
             "nutrition_plans__created_by", "nutrition_plans__meals__items__food",
@@ -418,6 +424,12 @@ def build_all_patients_workbook(patients):
                 _fmt_dt(e.date), e.weight, e.dose_mg,
                 e.get_pen_strength_display() if e.pen_strength else "", e.notes, _who(e.created_by),
             ])
+    _autosize(ws)
+
+    ws = _new_sheet(wb, "جرعات ريتاتروتايد", ["رقم الملف", "الاسم", "التاريخ", "الوزن", "الجرعة (ملغم)", "ملاحظات", "أُدخل بواسطة"])
+    for p in patients:
+        for e in p.retatrutide_doses.all():
+            ws.append(pid(p) + [_fmt_dt(e.date), e.weight, e.dose_mg, e.notes, _who(e.created_by)])
     _autosize(ws)
 
     # ---- 8. متابعة التحاليل ----

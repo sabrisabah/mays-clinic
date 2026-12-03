@@ -498,6 +498,7 @@
             <div class="check-group" id="treatmentInjectionsGroup">
               <label class="check-item"><input type="checkbox" value="مونجارو"> مونجارو</label>
               <label class="check-item"><input type="checkbox" value="أوزمبك"> أوزمبك</label>
+              <label class="check-item"><input type="checkbox" value="ريتاتروتايد"> ريتاتروتايد</label>
               <label class="check-item"><input type="checkbox" value="إبر تذويب"> إبر تذويب</label>
             </div>
           </div>
@@ -517,6 +518,7 @@
             <div class="check-group" id="followupPurposeGroup">
               <label class="check-item"><input type="checkbox" value="مونجارو"> مونجارو</label>
               <label class="check-item"><input type="checkbox" value="أوزمبك"> أوزمبك</label>
+              <label class="check-item"><input type="checkbox" value="ريتاتروتايد"> ريتاتروتايد</label>
               <label class="check-item"><input type="checkbox" value="نظام غذائي"> نظام غذائي</label>
               <label class="check-item"><input type="checkbox" value="حالة صحية"> حالة صحية</label>
             </div>
@@ -726,6 +728,33 @@
         <h3>🔹 سجل تصحيحات السكرتيرة</h3>
         <p style="color:var(--muted); font-size:.8rem; margin:0 0 10px;">مرئي للطبيب فقط — كل مرة تحذف فيها السكرتيرة سجل جرعة تُسجَّل هنا مع السبب.</p>
         <div id="mounjaroCorrectionsWrap"></div>
+      </div>
+
+      <!-- RETATRUTIDE weekly dose tracking (same page as Mounjaro) -->
+      <div class="card" id="retatrutideSection">
+        <h3>🔹 متابعة جرعات ريتاتروتايد الأسبوعية</h3>
+        <div id="retatrutideSummary" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;"></div>
+      </div>
+      <form id="retatrutideForm" class="card">
+        <h3 id="retatrutideFormTitle">🔹 إضافة جرعة ريتاتروتايد جديدة</h3>
+        <div class="grid-3">
+          <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="rt_weight" required></div>
+          <div class="field"><label>الجرعة (ملغم)</label><input type="number" step="0.05" min="0.05" id="rt_dose" required></div>
+          <div class="field"><label>ملاحظات</label><input type="text" id="rt_notes"></div>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn" id="retatrutideSubmitBtn">إضافة الجرعة</button>
+          <button type="button" class="btn secondary" id="retatrutideCancelBtn" style="display:none;" onclick="cancelRetatrutideEdit()">إلغاء</button>
+        </div>
+      </form>
+      <div class="card">
+        <h3>🔹 سجل جرعات ريتاتروتايد</h3>
+        <div id="retatrutideTableWrap"></div>
+      </div>
+      <div class="card" id="retatrutideCorrectionsCard" style="display:none;">
+        <h3>🔹 سجل تصحيحات السكرتيرة (ريتاتروتايد)</h3>
+        <p style="color:var(--muted); font-size:.8rem; margin:0 0 10px;">مرئي للطبيب فقط — كل مرة تحذف فيها السكرتيرة سجل جرعة تُسجَّل هنا مع السبب.</p>
+        <div id="retatrutideCorrectionsWrap"></div>
       </div>
     </div>
 
@@ -2693,6 +2722,137 @@ async function loadMounjaroCorrections() {
   }
 }
 
+// ---------------- RETATRUTIDE DOSE TRACKING (inside the Mounjaro tab) ----------------
+// Same permissions as Mounjaro/Ozempic: doctor+secretary add, only the
+// doctor edits, secretary deletions need a reason (logged for the doctor).
+let retatrutideEntries = [];
+let editingRetatrutideEntryId = null;
+
+async function loadRetatrutide() {
+  const entries = await apiFetch(`/api/patients/${patientId}/retatrutide`);
+  retatrutideEntries = entries;
+  const latest = entries.length ? entries[0] : null;
+  const cards = [];
+  if (latest) {
+    cards.push(`<span class="badge green">آخر وزن مسجّل: ${latest.weight} كغم</span>`);
+    cards.push(`<span class="badge green">آخر جرعة: ${latest.dose_mg} ملغم</span>`);
+  }
+  document.getElementById("retatrutideSummary").innerHTML =
+    cards.length ? cards.join("") : `<span class="badge gray">لا توجد بيانات كافية بعد</span>`;
+
+  const wrap = document.getElementById("retatrutideTableWrap");
+  if (!entries.length) {
+    wrap.innerHTML = `<div class="empty-state">لا توجد جرعات مسجلة بعد.</div>`;
+  } else {
+    const rows = entries.map((e, idx) => {
+      const orderNum = entries.length - idx;
+      return `
+      <tr>
+        <td>${fmtDate(e.date)}</td>
+        <td>الوزن${orderNum}: ${e.weight} كغم</td>
+        <td>الجرعة${orderNum}: ${e.dose_mg} ملغم</td>
+        <td>${escapeHtml(e.notes) || "-"}</td>
+        <td>
+          ${role === "doctor" ? `<button class="btn small success" onclick="editRetatrutideDose(${e.id})">تعديل</button>` : ""}
+          <button class="btn small danger" onclick="deleteRetatrutideDose(${e.id})">حذف</button>
+        </td>
+      </tr>`;
+    }).join("");
+    wrap.innerHTML = `
+      <table>
+        <thead><tr><th>التاريخ</th><th>الوزن</th><th>الجرعة</th><th>ملاحظات</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+  if (role === "doctor") loadRetatrutideCorrections();
+}
+
+async function loadRetatrutideCorrections() {
+  const card = document.getElementById("retatrutideCorrectionsCard");
+  try {
+    const logs = await apiFetch(`/api/patients/${patientId}/retatrutide/corrections`);
+    if (!logs.length) { card.style.display = "none"; return; }
+    card.style.display = "";
+    document.getElementById("retatrutideCorrectionsWrap").innerHTML = `
+      <table>
+        <thead><tr><th>التاريخ</th><th>من قام بالحذف</th><th>السجل المحذوف</th><th>السبب</th></tr></thead>
+        <tbody>
+          ${logs.map((l) => `
+            <tr>
+              <td>${fmtDate(l.created_at)}</td>
+              <td>${escapeHtml(l.actor_name)}</td>
+              <td>وزن ${l.original_weight} كغم — جرعة ${l.original_dose_mg} ملغم (${fmtDate(l.original_date)})</td>
+              <td>${escapeHtml(l.reason)}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>`;
+  } catch (err) {
+    card.style.display = "none";
+  }
+}
+
+function editRetatrutideDose(entryId) {
+  const entry = retatrutideEntries.find((e) => e.id === entryId);
+  if (!entry) return;
+  editingRetatrutideEntryId = entryId;
+  document.getElementById("rt_weight").value = entry.weight;
+  document.getElementById("rt_dose").value = entry.dose_mg;
+  document.getElementById("rt_notes").value = entry.notes || "";
+  document.getElementById("retatrutideFormTitle").textContent = "🔹 تعديل جرعة ريتاتروتايد";
+  document.getElementById("retatrutideSubmitBtn").textContent = "حفظ التعديل";
+  document.getElementById("retatrutideCancelBtn").style.display = "";
+  document.getElementById("retatrutideForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function cancelRetatrutideEdit() {
+  editingRetatrutideEntryId = null;
+  document.getElementById("retatrutideForm").reset();
+  document.getElementById("retatrutideFormTitle").textContent = "🔹 إضافة جرعة ريتاتروتايد جديدة";
+  document.getElementById("retatrutideSubmitBtn").textContent = "إضافة الجرعة";
+  document.getElementById("retatrutideCancelBtn").style.display = "none";
+}
+
+async function deleteRetatrutideDose(entryId) {
+  let body = null;
+  if (role === "secretary") {
+    const reason = prompt("سبب حذف/تصحيح هذا السجل (يظهر للطبيب):", "");
+    if (!reason || !reason.trim()) return;
+    body = JSON.stringify({ reason: reason.trim() });
+  } else {
+    if (!confirm("حذف هذه الجرعة؟")) return;
+  }
+  if (editingRetatrutideEntryId === entryId) cancelRetatrutideEdit();
+  await apiFetch(`/api/patients/${patientId}/retatrutide/${entryId}`, { method: "DELETE", body });
+  loadRetatrutide();
+}
+
+document.getElementById("retatrutideForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideMsg(msgEl);
+  try {
+    const payload = {
+      weight: parseFloat(document.getElementById("rt_weight").value),
+      dose_mg: parseFloat(document.getElementById("rt_dose").value),
+      notes: document.getElementById("rt_notes").value.trim(),
+    };
+    if (editingRetatrutideEntryId) {
+      await apiFetch(`/api/patients/${patientId}/retatrutide/${editingRetatrutideEntryId}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      showMsg(msgEl, "تم تحديث الجرعة ✅", "success");
+    } else {
+      await apiFetch(`/api/patients/${patientId}/retatrutide`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      showMsg(msgEl, "تمت إضافة الجرعة ✅", "success");
+    }
+    cancelRetatrutideEdit();
+    loadRetatrutide();
+  } catch (err) { showMsg(msgEl, err.message, "error"); }
+});
+
 // ---------------- OZEMPIC DOSE TRACKING (secretary's consolidated tab) ----------------
 // Structural mirror of the Mounjaro section above, for a different
 // medication — only shown inside tab-followup-secretary, i.e. only ever
@@ -3664,6 +3824,7 @@ document.getElementById("current_weight").addEventListener("input", () => {
     rxPopulateCategories();
     await loadRx();
     await loadMounjaro();
+    await loadRetatrutide();
     await loadProgress();
     await loadTxHistory();
     if (role !== "secretary") {

@@ -2,7 +2,7 @@ import datetime
 from rest_framework import serializers
 from .models import (
     User, Patient, Assessment, NutritionPlan, ProgressEntry, DoctorNote, FollowUpRecord, MounjaroDose,
-    MounjaroCorrectionLog, OzempicDose, OzempicCorrectionLog, HealthStatusNote, LabTestEntry,
+    MounjaroCorrectionLog, OzempicDose, OzempicCorrectionLog, RetatrutideDose, RetatrutideCorrectionLog, HealthStatusNote, LabTestEntry,
     MedicationCategory, Medication, MedicationDose, Prescription, PrescriptionItem,
     Food, Meal, MealItem,
     Service, ServiceVariant, Invoice, InvoiceItem, AuditLogEntry,
@@ -504,6 +504,35 @@ class OzempicCorrectionLogSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OzempicCorrectionLog
+        fields = ["id", "actor_name", "original_date", "original_weight", "original_dose_mg", "reason", "created_at"]
+        read_only_fields = fields
+
+
+class RetatrutideDoseSerializer(serializers.ModelSerializer):
+    patient_id = serializers.IntegerField(source="patient.id", read_only=True)
+
+    class Meta:
+        model = RetatrutideDose
+        fields = ["id", "patient_id", "date", "weight", "dose_mg", "notes"]
+        read_only_fields = ["id", "patient_id", "date"]
+
+
+class RetatrutideDoseCreateSerializer(serializers.Serializer):
+    weight = serializers.FloatField()
+    dose_mg = serializers.FloatField()
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_dose_mg(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("جرعة غير صالحة")
+        return value
+
+
+class RetatrutideCorrectionLogSerializer(serializers.ModelSerializer):
+    actor_name = serializers.CharField(source="actor.full_name", read_only=True, default="")
+
+    class Meta:
+        model = RetatrutideCorrectionLog
         fields = ["id", "actor_name", "original_date", "original_weight", "original_dose_mg", "reason", "created_at"]
         read_only_fields = fields
 

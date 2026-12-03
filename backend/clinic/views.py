@@ -17,7 +17,7 @@ from rest_framework import status
 
 from .models import (
     User, Patient, Assessment, NutritionPlan, ProgressEntry, DoctorNote, FollowUpRecord, MounjaroDose,
-    MounjaroCorrectionLog, OzempicDose, OzempicCorrectionLog, HealthStatusNote, LabTestEntry,
+    MounjaroCorrectionLog, OzempicDose, OzempicCorrectionLog, RetatrutideDose, RetatrutideCorrectionLog, HealthStatusNote, LabTestEntry,
     MedicationCategory, Medication, MedicationDose, Prescription, PrescriptionItem,
     Food, Meal, MealItem,
     Service, ServiceVariant, Invoice, InvoiceItem, AuditLogEntry, NutritionAIRequestLog,
@@ -1363,6 +1363,94 @@ class OzempicCorrectionLogListView(APIView):
         patient = get_patient_or_403(request, patient_id)
         logs = patient.ozempic_corrections.select_related("actor")
         return Response(sz.OzempicCorrectionLogSerializer(logs, many=True).data)
+
+
+# ---------------- RETATRUTIDE DOSE TRACKING ----------------
+# Exact structural mirror of MOUNJARO DOSE TRACKING above, for the
+# secretary's consolidated "ملف المتابعة" tab (متابعة ريتاتروتايد). Same
+# permission model: doctor+secretary can add, only doctor can edit in
+# place, secretary deletions require a documented reason logged to
+# RetatrutideCorrectionLog (doctor-only visible), doctor deletions are
+# unlogged.
+
+class RetatrutideDoseListView(APIView):
+    def get(self, request, patient_id):
+        patient = get_patient_or_403(request, patient_id)
+        entries = patient.retatrutide_doses.order_by("-date")  # newest first
+        return Response(sz.RetatrutideDoseSerializer(entries, many=True).data)
+
+    def post(self, request, patient_id):
+        if request.user.role not in ("doctor", "secretary"):
+            raise PermissionDenied("هذا الإجراء متاح للطبيب أو السكرتيرة فقط")
+        patient = get_patient_or_403(request, patient_id)
+
+        serializer = sz.RetatrutideDoseCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        entry = RetatrutideDose.objects.create(
+            patient=patient,
+            weight=data["weight"],
+            dose_mg=data["dose_mg"],
+            notes=data.get("notes", ""),
+            created_by=request.user,
+        )
+        return Response(sz.RetatrutideDoseSerializer(entry).data, status=status.HTTP_201_CREATED)
+
+
+class RetatrutideDoseDetailView(APIView):
+    def put(self, request, patient_id, entry_id):
+        if request.user.role != "doctor":
+            raise PermissionDenied("تعديل سجل موجود متاح للطبيب فقط")
+        patient = get_patient_or_403(request, patient_id)
+        try:
+            entry = RetatrutideDose.objects.get(id=entry_id, patient=patient)
+        except RetatrutideDose.DoesNotExist:
+            raise NotFound("السجل غير موجود")
+
+        serializer = sz.RetatrutideDoseCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        entry.weight = data["weight"]
+        entry.dose_mg = data["dose_mg"]
+        entry.notes = data.get("notes", "")
+        entry.save(update_fields=["weight", "dose_mg", "notes"])
+        return Response(sz.RetatrutideDoseSerializer(entry).data)
+
+    def delete(self, request, patient_id, entry_id):
+        if request.user.role not in ("doctor", "secretary"):
+            raise PermissionDenied("هذا الإجراء متاح للطبيب أو السكرتيرة فقط")
+        patient = get_patient_or_403(request, patient_id)
+        try:
+            entry = RetatrutideDose.objects.get(id=entry_id, patient=patient)
+        except RetatrutideDose.DoesNotExist:
+            return Response({"ok": True})
+
+        if request.user.role == "secretary":
+            reason = request.data.get("reason", "").strip()
+            if not reason:
+                raise ValidationError({"reason": "سبب حذف/تصحيح السجل مطلوب"})
+            RetatrutideCorrectionLog.objects.create(
+                patient=patient,
+                actor=request.user,
+                original_date=entry.date,
+                original_weight=entry.weight,
+                original_dose_mg=entry.dose_mg,
+                reason=reason,
+            )
+
+        entry.delete()
+        return Response({"ok": True})
+
+
+class RetatrutideCorrectionLogListView(APIView):
+    def get(self, request, patient_id):
+        if request.user.role != "doctor":
+            raise PermissionDenied("سجل التصحيحات متاح للطبيب فقط")
+        patient = get_patient_or_403(request, patient_id)
+        logs = patient.retatrutide_corrections.select_related("actor")
+        return Response(sz.RetatrutideCorrectionLogSerializer(logs, many=True).data)
 
 
 # ---------------- HEALTH STATUS NOTES ----------------

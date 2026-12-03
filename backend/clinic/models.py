@@ -494,6 +494,36 @@ class OzempicCorrectionLog(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class RetatrutideDose(models.Model):
+    """Weekly Retatrutide dose tracking log — same shape as OzempicDose /
+    MounjaroDose, but dose_mg is a free number (no fixed escalation
+    choices) because the clinic sets the dose steps itself."""
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="retatrutide_doses")
+    date = models.DateTimeField(auto_now_add=True)
+    weight = models.FloatField(default=0)
+    dose_mg = models.FloatField(default=0)
+    notes = models.CharField(max_length=255, blank=True, default="")
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-date"]
+
+    def __str__(self):
+        return f"ريتاتروتايد - {self.patient.file_number} - {self.patient.user.full_name} ({self.date:%Y-%m-%d})"
+
+
+class RetatrutideCorrectionLog(models.Model):
+    """Doctor-only-visible audit trail for a secretary deleting a
+    RetatrutideDose entry — mirror of OzempicCorrectionLog."""
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="retatrutide_corrections")
+    actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+    original_date = models.DateTimeField()
+    original_weight = models.FloatField()
+    original_dose_mg = models.FloatField()
+    reason = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class HealthStatusNote(models.Model):
     """Simple free-text health-status log for the secretary's consolidated
     "ملف المتابعة" tab (§ متابعة حالة صحية) — append-only, both doctor and

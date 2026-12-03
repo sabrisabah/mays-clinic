@@ -153,6 +153,7 @@ LAB_TEST_NAMES = [
 TREATMENT_INJECTION_OPTIONS = [
     "مونجارو",
     "أوزمبك",
+    "ريتاتروتايد",
     "إبر تذويب",
 ]
 

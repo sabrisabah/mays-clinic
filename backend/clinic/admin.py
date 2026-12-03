@@ -8,7 +8,7 @@ from import_export import fields, resources, widgets
 from import_export.admin import ImportExportModelAdmin
 from .models import (
     User, Patient, Assessment, NutritionPlan, ProgressEntry, DoctorNote, LabTestEntry,
-    MounjaroCorrectionLog, OzempicCorrectionLog, HealthStatusNote,
+    MounjaroCorrectionLog, OzempicCorrectionLog, RetatrutideCorrectionLog, HealthStatusNote,
     MedicationCategory, Medication, MedicationDose, Prescription, PrescriptionItem,
     Treatment, TreatmentRecord,
     Food, Meal, MealItem,
@@ -489,6 +489,23 @@ class MounjaroCorrectionLogAdmin(admin.ModelAdmin):
 
 @admin.register(OzempicCorrectionLog)
 class OzempicCorrectionLogAdmin(admin.ModelAdmin):
+    """Read-only in /admin — exact mirror of MounjaroCorrectionLogAdmin."""
+    list_display = ["created_at", "patient", "actor", "original_dose_mg", "reason"]
+    search_fields = ["patient__file_number", "patient__user__full_name", "reason"]
+    date_hierarchy = "created_at"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RetatrutideCorrectionLog)
+class RetatrutideCorrectionLogAdmin(admin.ModelAdmin):
     """Read-only in /admin — exact mirror of MounjaroCorrectionLogAdmin."""
     list_display = ["created_at", "patient", "actor", "original_dose_mg", "reason"]
     search_fields = ["patient__file_number", "patient__user__full_name", "reason"]
