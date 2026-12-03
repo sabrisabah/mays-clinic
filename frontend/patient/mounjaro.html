@@ -57,10 +57,11 @@ async function load() {
     const targetWeight = assessment ? assessment.target_weight : 0;
     // API now returns newest-first (see clinic/views.py::MounjaroDoseListView).
     const latest = entries.length ? entries[0] : null;
+    const lastDose = entries.find((e) => e.dose_mg > 0); // 0 mg = cancelled dose
     const summaryCards = [];
     if (latest) {
       summaryCards.push(`<span class="badge green">آخر وزن مسجّل: ${latest.weight} كغم</span>`);
-      summaryCards.push(`<span class="badge green">آخر جرعة: ${latest.dose_mg} ملغم</span>`);
+      if (lastDose) summaryCards.push(`<span class="badge green">آخر جرعة: ${lastDose.dose_mg} ملغم</span>`);
     }
     if (targetWeight) {
       summaryCards.push(`<span class="badge gray">الوزن المستهدف: ${targetWeight} كغم</span>`);
@@ -87,8 +88,8 @@ async function load() {
       <tr>
         <td>${fmtDate(e.date)}</td>
         <td>الوزن${orderNum}: ${e.weight} كغم</td>
-        <td>الجرعة${orderNum}: ${e.dose_mg} ملغم</td>
-        <td>${escapeHtml(e.notes) || "-"}</td>
+        <td>${e.dose_mg === 0 ? `<span class="badge orange">جرعة ملغاة</span>` : `الجرعة${orderNum}: ${e.dose_mg} ملغم`}</td>
+        <td>${e.dose_mg === 0 ? "السبب: " : ""}${escapeHtml(e.notes) || "-"}</td>
       </tr>`;
     }).join("");
     wrap.innerHTML = `

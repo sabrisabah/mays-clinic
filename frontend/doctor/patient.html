@@ -704,14 +704,7 @@
           <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="mj_weight" required></div>
           <div class="field">
             <label>الجرعة</label>
-            <select id="mj_dose" required>
-              <option value="2.5">2.5 ملغم</option>
-              <option value="5">5 ملغم</option>
-              <option value="7.5">7.5 ملغم</option>
-              <option value="10">10 ملغم</option>
-              <option value="12.5">12.5 ملغم</option>
-              <option value="15">15 ملغم</option>
-            </select>
+            <select id="mj_dose" required></select>
           </div>
           <div class="field"><label>ملاحظات</label><input type="text" id="mj_notes"></div>
         </div>
@@ -847,12 +840,7 @@
           <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="oz_weight" required></div>
           <div class="field">
             <label>الجرعة</label>
-            <select id="oz_dose" required>
-              <option value="0.25">0.25 ملغم</option>
-              <option value="0.5">0.5 ملغم</option>
-              <option value="1">1 ملغم</option>
-              <option value="2">2 ملغم</option>
-            </select>
+            <select id="oz_dose" required></select>
           </div>
           <div class="field">
             <label>تركيز القلم (اختياري)</label>
@@ -2602,16 +2590,19 @@ let mounjaroEntries = [];
 let editingMounjaroEntryId = null;
 
 async function loadMounjaro() {
+  await fillDoseSelect("mounjaro");
   const entries = await apiFetch(`/api/patients/${patientId}/mounjaro`);
   mounjaroEntries = entries;
   const summary = document.getElementById("mounjaroSummary");
   const targetWeight = lastAssessment ? lastAssessment.target_weight : 0;
   // API now returns newest-first (see clinic/views.py::MounjaroDoseListView).
   const latest = entries.length ? entries[0] : null;
+  const lastDose = entries.find((e) => e.dose_mg > 0); // 0 mg = cancelled, not a dose
   const summaryCards = [];
   if (latest) {
     summaryCards.push(`<span class="badge green">آخر وزن مسجّل: ${latest.weight} كغم</span>`);
-    summaryCards.push(`<span class="badge green">آخر جرعة: ${latest.dose_mg} ملغم</span>`);
+    if (lastDose) summaryCards.push(`<span class="badge green">آخر جرعة: ${lastDose.dose_mg} ملغم</span>`);
+    if (latest.dose_mg === 0) summaryCards.push(`<span class="badge orange">آخر موعد: جرعة ملغاة</span>`);
   }
   if (targetWeight) {
     summaryCards.push(`<span class="badge gray">الوزن المستهدف: ${targetWeight} كغم</span>`);
@@ -2638,8 +2629,8 @@ async function loadMounjaro() {
     <tr>
       <td>${fmtDate(e.date)}</td>
       <td>الوزن${orderNum}: ${e.weight} كغم</td>
-      <td>الجرعة${orderNum}: ${e.dose_mg} ملغم</td>
-      <td>${escapeHtml(e.notes) || "-"}</td>
+      <td>${e.dose_mg === 0 ? `<span class="badge orange">جرعة ملغاة</span>` : `الجرعة${orderNum}: ${e.dose_mg} ملغم`}</td>
+      <td>${e.dose_mg === 0 ? "السبب: " : ""}${escapeHtml(e.notes) || "-"}</td>
       <td>
         ${role === "doctor" ? `<button class="btn small success" onclick="editMounjaroDose(${e.id})">تعديل</button>` : ""}
         <button class="btn small danger" onclick="deleteMounjaroDose(${e.id})">حذف</button>
@@ -2655,10 +2646,11 @@ async function loadMounjaro() {
   if (role === "doctor") loadMounjaroCorrections();
 }
 
-function editMounjaroDose(entryId) {
+async function editMounjaroDose(entryId) {
   const entry = mounjaroEntries.find((e) => e.id === entryId);
   if (!entry) return;
   editingMounjaroEntryId = entryId;
+  await fillDoseSelect("mounjaro", entry.dose_mg);
   document.getElementById("mounjaroFormTitle").textContent = "🔹 تعديل الجرعة";
   document.getElementById("mj_weight").value = entry.weight;
   document.getElementById("mj_dose").value = entry.dose_mg;
@@ -2728,10 +2720,17 @@ async function loadMounjaroCorrections() {
 let retatrutideEntries = [];
 let editingRetatrutideEntryId = null;
 
-// Dose list = active variants of the "جرعات ريتاتروتايد" service (editable in
-// /admin/clinic/service/). Same parsing as RetatrutideDose.parse_dose_mg.
-const RT_SERVICE_NAME = "جرعات ريتاتروتايد";
-const RT_DEFAULT_DOSES = [0, 2, 3, 4];
+// Dose lists (Mounjaro / Ozempic / Retatrutide) = the ACTIVE variants of the
+// matching service in the service catalog (/admin/clinic/service/), so they
+// are edited from Django admin. A "0 mg" variant means "cancel this dose":
+// the reason then becomes mandatory (notes). Same rules as the backend's
+// catalog_doses() in clinic/models.py; the built-in defaults are used only
+// when the service has no real doses.
+const DOSE_FIELDS = {
+  mounjaro:    { sel: "mj_dose", notes: "mj_notes", service: "جرعات مونجارو",   defaults: [2.5, 5, 7.5, 10, 12.5, 15] },
+  ozempic:     { sel: "oz_dose", notes: "oz_notes", service: "جرعة أوزمبك",      defaults: [0.25, 0.5, 1, 2] },
+  retatrutide: { sel: "rt_dose", notes: "rt_notes", service: "جرعات ريتاتروتايد", defaults: [0, 2, 3, 4] },
+};
 function parseDoseMg(text) {
   const ascii = String(text || "")
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
@@ -2740,31 +2739,40 @@ function parseDoseMg(text) {
   const m = ascii.match(/\d+(?:\.\d+)?/);
   return m ? parseFloat(m[0]) : null; // 0 is valid = "cancel the dose"
 }
-async function loadRetatrutideDoseOptions(extraDose) {
-  const sel = document.getElementById("rt_dose");
-  const previous = sel.value;
-  let doses = [];
-  try {
-    const services = await apiFetch(`/api/services`);
-    const svc = services.find((s) => s.name === RT_SERVICE_NAME && s.has_variants);
-    if (svc) doses = (svc.variants || []).filter((v) => v.is_active).map((v) => parseDoseMg(v.name)).filter((d) => d !== null);
-  } catch (err) { /* fall back to defaults below */ }
-  doses = [...new Set(doses.length ? doses : RT_DEFAULT_DOSES)];
-  if (extraDose && !doses.includes(extraDose)) doses.push(extraDose); // keep an old record's dose editable
-  doses.sort((a, b) => a - b);
-  sel.innerHTML = doses.map((d) => `<option value="${d}">${d === 0 ? "0 ملغم — إلغاء الجرعة" : d + " ملغم"}</option>`).join("");
-  if (previous && doses.map(String).includes(previous)) sel.value = previous;
-  updateRetatrutideCancelHint();
-}
-
-// Dose 0 = cancelled injection → the reason (notes) becomes mandatory.
-function updateRetatrutideCancelHint() {
-  const cancelled = parseFloat(document.getElementById("rt_dose").value) === 0;
-  const notes = document.getElementById("rt_notes");
+function updateCancelHint(key) {
+  const f = DOSE_FIELDS[key];
+  const cancelled = parseFloat(document.getElementById(f.sel).value) === 0;
+  const notes = document.getElementById(f.notes);
   notes.required = cancelled;
   notes.placeholder = cancelled ? "اكتب سبب إلغاء الجرعة (مطلوب)" : "";
 }
-document.getElementById("rt_dose").addEventListener("change", updateRetatrutideCancelHint);
+async function fillDoseSelect(key, extraDose) {
+  const f = DOSE_FIELDS[key];
+  const sel = document.getElementById(f.sel);
+  const previous = sel.value;
+  const found = [];
+  try {
+    const services = await apiFetch(`/api/services`);
+    const svc = services.find((x) => x.name === f.service);
+    if (svc) (svc.variants || []).filter((v) => v.is_active).forEach((v) => {
+      const d = parseDoseMg(v.name);
+      if (d !== null) found.push(d);
+    });
+  } catch (err) { /* fall back to defaults below */ }
+  const real = found.filter((d) => d > 0);
+  let doses = real.length ? real : [...f.defaults];
+  if (found.includes(0) && !doses.includes(0)) doses.push(0);
+  doses = [...new Set(doses)];
+  if (extraDose !== undefined && !doses.includes(extraDose)) doses.push(extraDose); // keep an old record editable
+  doses.sort((a, b) => a - b);
+  sel.innerHTML = doses.map((d) => `<option value="${d}">${d === 0 ? "0 ملغم — إلغاء الجرعة" : d + " ملغم"}</option>`).join("");
+  if (previous && doses.map(String).includes(previous)) sel.value = previous;
+  updateCancelHint(key);
+}
+Object.keys(DOSE_FIELDS).forEach((key) => {
+  document.getElementById(DOSE_FIELDS[key].sel).addEventListener("change", () => updateCancelHint(key));
+});
+const loadRetatrutideDoseOptions = (extraDose) => fillDoseSelect("retatrutide", extraDose);
 
 async function loadRetatrutide() {
   await loadRetatrutideDoseOptions();
@@ -2904,15 +2912,18 @@ let ozempicEntries = [];
 let editingOzempicEntryId = null;
 
 async function loadOzempic() {
+  await fillDoseSelect("ozempic");
   const entries = await apiFetch(`/api/patients/${patientId}/ozempic`);
   ozempicEntries = entries;
   const summary = document.getElementById("ozempicSummary");
   // API now returns newest-first (see clinic/views.py::OzempicDoseListView).
   const latest = entries.length ? entries[0] : null;
+  const lastDose = entries.find((e) => e.dose_mg > 0); // 0 mg = cancelled, not a dose
   const summaryCards = [];
   if (latest) {
     summaryCards.push(`<span class="badge green">آخر وزن مسجّل: ${latest.weight} كغم</span>`);
-    summaryCards.push(`<span class="badge green">آخر جرعة: ${latest.dose_mg} ملغم</span>`);
+    if (lastDose) summaryCards.push(`<span class="badge green">آخر جرعة: ${lastDose.dose_mg} ملغم</span>`);
+    if (latest.dose_mg === 0) summaryCards.push(`<span class="badge orange">آخر موعد: جرعة ملغاة</span>`);
   }
   summary.innerHTML = summaryCards.length ? summaryCards.join("") : `<span class="badge gray">لا توجد بيانات كافية بعد</span>`;
 
@@ -2930,9 +2941,9 @@ async function loadOzempic() {
     <tr>
       <td>${fmtDate(e.date)}</td>
       <td>الوزن${orderNum}: ${e.weight} كغم</td>
-      <td>الجرعة${orderNum}: ${e.dose_mg} ملغم</td>
+      <td>${e.dose_mg === 0 ? `<span class="badge orange">جرعة ملغاة</span>` : `الجرعة${orderNum}: ${e.dose_mg} ملغم`}</td>
       <td>${escapeHtml(e.pen_strength_display) || "-"}</td>
-      <td>${escapeHtml(e.notes) || "-"}</td>
+      <td>${e.dose_mg === 0 ? "السبب: " : ""}${escapeHtml(e.notes) || "-"}</td>
       <td>
         ${role === "doctor" ? `<button class="btn small success" onclick="editOzempicDose(${e.id})">تعديل</button>` : ""}
         <button class="btn small danger" onclick="deleteOzempicDose(${e.id})">حذف</button>
@@ -2946,10 +2957,11 @@ async function loadOzempic() {
     </table>`;
 }
 
-function editOzempicDose(entryId) {
+async function editOzempicDose(entryId) {
   const entry = ozempicEntries.find((e) => e.id === entryId);
   if (!entry) return;
   editingOzempicEntryId = entryId;
+  await fillDoseSelect("ozempic", entry.dose_mg);
   document.getElementById("oz_weight").value = entry.weight;
   document.getElementById("oz_dose").value = entry.dose_mg;
   document.getElementById("oz_pen").value = entry.pen_strength || "";

@@ -390,6 +390,36 @@ class ProgressEntry(models.Model):
         return f"متابعة - {self.patient.file_number} - {self.patient.user.full_name} ({self.date:%Y-%m-%d})"
 
 
+def parse_dose_mg(text):
+    """First number (>= 0) in `text` (Arabic-Indic digits accepted), or None.
+    0 is valid: it is the "cancel this dose" option."""
+    import re
+    table = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫،", "01234567890123456789..")
+    m = re.search(r"\d+(?:\.\d+)?", (text or "").translate(table))
+    return float(m.group()) if m else None
+
+
+def catalog_doses(service_name, defaults):
+    """Allowed doses (mg) for a weekly injection, read from the service
+    catalog (/admin/clinic/service/): every ACTIVE variant of the service
+    whose name holds a number is one allowed dose, so the clinic edits the
+    list from Django admin. A variant of 0 mg is the "cancel the dose"
+    option (reason required). If the service has no real (> 0) doses, the
+    built-in `defaults` are used instead; 0 is only added when an active
+    0-variant exists (or is part of `defaults`)."""
+    service = Service.objects.filter(name=service_name, is_active=True).first()
+    found = set()
+    if service:
+        for v in service.variants.filter(is_active=True):
+            d = parse_dose_mg(v.name)
+            if d is not None:
+                found.add(d)
+    real = {d for d in found if d > 0}
+    if real:
+        return sorted(real | ({0.0} if 0.0 in found else set()))
+    return sorted(set(float(d) for d in defaults) | ({0.0} if 0.0 in found else set()))
+
+
 class MounjaroDose(models.Model):
     """Weekly Mounjaro dose tracking log — one row per clinic visit
     (weight + dose + date), building up until the patient reaches their
@@ -402,6 +432,12 @@ class MounjaroDose(models.Model):
         (12.5, "12.5 ملغم"),
         (15.0, "15 ملغم"),
     ]
+
+    SERVICE_NAME = "جرعات مونجارو"
+
+    @classmethod
+    def allowed_doses(cls):
+        return catalog_doses(cls.SERVICE_NAME, [c[0] for c in cls.DOSE_CHOICES])
 
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="mounjaro_doses")
     date = models.DateTimeField(auto_now_add=True)
@@ -465,6 +501,12 @@ class OzempicDose(models.Model):
         (PEN_8MG, "٨ ملغم / ٣ مل (لجرعة ٢ ملغم)"),
     ]
 
+    SERVICE_NAME = "جرعة أوزمبك"
+
+    @classmethod
+    def allowed_doses(cls):
+        return catalog_doses(cls.SERVICE_NAME, [c[0] for c in cls.DOSE_CHOICES])
+
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="ozempic_doses")
     date = models.DateTimeField(auto_now_add=True)
     weight = models.FloatField(default=0)
@@ -497,37 +539,12 @@ class OzempicCorrectionLog(models.Model):
 class RetatrutideDose(models.Model):
     """Weekly Retatrutide dose tracking log — same shape as OzempicDose /
     MounjaroDose; the allowed doses come from the service catalog (see allowed_doses)."""
-    # Allowed doses (mg) come from the "جرعات ريتاتروتايد" service in the
-    # service catalog (/admin/clinic/service/): each active variant whose
-    # name holds a number (e.g. "٢ ملغم" / "2 mg") is one allowed dose, so
-    # the clinic edits the list from Django admin. DEFAULT_DOSES is used
-    # only when that service has no usable variants.
     SERVICE_NAME = "جرعات ريتاتروتايد"
     DEFAULT_DOSES = [0.0, 2.0, 3.0, 4.0]
-    # A dose of 0 mg means "this week's injection was cancelled"; the reason
-    # is written in `notes` (required, see RetatrutideDoseCreateSerializer).
-
-    @staticmethod
-    def parse_dose_mg(text):
-        """First number (>= 0) in `text` (Arabic-Indic digits accepted),
-        or None. 0 is valid: it is the "cancel the dose" option."""
-        import re
-        table = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫،", "01234567890123456789..")
-        m = re.search(r"\d+(?:\.\d+)?", (text or "").translate(table))
-        if not m:
-            return None
-        return float(m.group())
 
     @classmethod
     def allowed_doses(cls):
-        service = Service.objects.filter(name=cls.SERVICE_NAME, is_active=True, has_variants=True).first()
-        doses = set()
-        if service:
-            for v in service.variants.filter(is_active=True):
-                d = cls.parse_dose_mg(v.name)
-                if d is not None:
-                    doses.add(d)
-        return sorted(doses) or list(cls.DEFAULT_DOSES)
+        return catalog_doses(cls.SERVICE_NAME, cls.DEFAULT_DOSES)
 
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="retatrutide_doses")
     date = models.DateTimeField(auto_now_add=True)

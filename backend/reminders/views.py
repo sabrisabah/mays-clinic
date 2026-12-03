@@ -404,9 +404,9 @@ class ReminderDashboardView(APIView):
         # any patient whose last MounjaroDose + 7 days falls in the same
         # [now, now+2 days] window as appointments above.
         upcoming_doses_payload = []
-        patients_with_doses = Patient.objects.filter(mounjaro_doses__isnull=False).distinct().select_related("user")
+        patients_with_doses = Patient.objects.filter(mounjaro_doses__dose_mg__gt=0).distinct().select_related("user")
         for p in patients_with_doses:
-            last_dose = p.mounjaro_doses.order_by("-date").first()
+            last_dose = p.mounjaro_doses.filter(dose_mg__gt=0).order_by("-date").first()
             if not last_dose:
                 continue
             next_dose_date = last_dose.date + timedelta(days=7)

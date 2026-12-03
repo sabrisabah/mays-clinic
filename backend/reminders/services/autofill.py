@@ -49,7 +49,7 @@ def resolve_dose_autofill(patient):
     is literally named "متابعة جرعات المونجارو الأسبوعية" — weekly
     tracking). The secretary reviews/edits this like any other auto-filled
     field before sending."""
-    last_dose = patient.mounjaro_doses.order_by("-date").first()
+    last_dose = patient.mounjaro_doses.filter(dose_mg__gt=0).order_by("-date").first()
     values = {
         "patient.full_name": patient.user.full_name,
         "dose.name": "",

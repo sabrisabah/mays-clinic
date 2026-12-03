@@ -454,10 +454,15 @@ class MounjaroDoseCreateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate_dose_mg(self, value):
-        allowed = [c[0] for c in MounjaroDose.DOSE_CHOICES]
-        if value not in allowed:
+        if value not in MounjaroDose.allowed_doses():
             raise serializers.ValidationError("جرعة غير صالحة")
         return value
+
+    def validate(self, attrs):
+        # Dose 0 = cancelled injection: the reason (in notes) is mandatory.
+        if attrs["dose_mg"] == 0 and not attrs.get("notes", "").strip():
+            raise serializers.ValidationError({"notes": "اكتب سبب إلغاء الجرعة في الملاحظات"})
+        return attrs
 
 
 class MounjaroCorrectionLogSerializer(serializers.ModelSerializer):
@@ -488,10 +493,15 @@ class OzempicDoseCreateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate_dose_mg(self, value):
-        allowed = [c[0] for c in OzempicDose.DOSE_CHOICES]
-        if value not in allowed:
+        if value not in OzempicDose.allowed_doses():
             raise serializers.ValidationError("جرعة غير صالحة")
         return value
+
+    def validate(self, attrs):
+        # Dose 0 = cancelled injection: the reason (in notes) is mandatory.
+        if attrs["dose_mg"] == 0 and not attrs.get("notes", "").strip():
+            raise serializers.ValidationError({"notes": "اكتب سبب إلغاء الجرعة في الملاحظات"})
+        return attrs
 
     def validate_pen_strength(self, value):
         if value and value not in [c[0] for c in OzempicDose.PEN_STRENGTH_CHOICES]:

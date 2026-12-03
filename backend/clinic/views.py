@@ -1633,7 +1633,7 @@ class DoctorDashboardStatsView(APIView):
         followups = ProgressEntry.objects.filter(date__gte=since).values("patient_id").distinct().count()
 
         # Distinct patients with a Mounjaro dose logged in the period.
-        mounjaro = MounjaroDose.objects.filter(date__gte=since).values("patient_id").distinct().count()
+        mounjaro = MounjaroDose.objects.filter(date__gte=since, dose_mg__gt=0).values("patient_id").distinct().count()
 
         # Ozempic / diet-plan / fat-dissolving patients: there's no separate
         # dated log for these (unlike Mounjaro/ProgressEntry), so we use each
