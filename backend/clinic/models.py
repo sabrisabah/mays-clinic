@@ -496,8 +496,10 @@ class OzempicCorrectionLog(models.Model):
 
 class RetatrutideDose(models.Model):
     """Weekly Retatrutide dose tracking log — same shape as OzempicDose /
-    MounjaroDose, but dose_mg is a free number (no fixed escalation
-    choices) because the clinic sets the dose steps itself."""
+    MounjaroDose; dose steps are 2 / 3 / 4 mg (see DOSE_CHOICES)."""
+    # Allowed doses (mg), enforced in the API serializer.
+    DOSE_CHOICES = [2.0, 3.0, 4.0]
+
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="retatrutide_doses")
     date = models.DateTimeField(auto_now_add=True)
     weight = models.FloatField(default=0)

@@ -739,7 +739,11 @@
         <h3 id="retatrutideFormTitle">🔹 إضافة جرعة ريتاتروتايد جديدة</h3>
         <div class="grid-3">
           <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="rt_weight" required></div>
-          <div class="field"><label>الجرعة (ملغم)</label><input type="number" step="0.05" min="0.05" id="rt_dose" required></div>
+          <div class="field"><label>الجرعة (ملغم)</label><select id="rt_dose" required>
+            <option value="2">2 ملغم</option>
+            <option value="3">3 ملغم</option>
+            <option value="4">4 ملغم</option>
+          </select></div>
           <div class="field"><label>ملاحظات</label><input type="text" id="rt_notes"></div>
         </div>
         <div class="btn-row">
