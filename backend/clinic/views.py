@@ -1695,12 +1695,36 @@ def _treatment_record_json(r):
     }
 
 
+def _clean_treatment_payload(data):
+    """Validate/clean the body shared by create (POST) and edit (PUT):
+    returns (items, rx_date, extra_notes). Items are a snapshot list of
+    {name, count, time, interval, details}."""
+    fields = ("name", "count", "time", "interval", "details")
+    raw_items = data.get("items") or []
+    if not isinstance(raw_items, list):
+        raise ValidationError({"items": "صيغة غير صحيحة"})
+    items = []
+    for it in raw_items[:50]:
+        if not isinstance(it, dict):
+            continue
+        clean = {f: str(it.get(f) or "").strip()[:2000] for f in fields}
+        if clean["name"]:
+            items.append(clean)
+    if not items:
+        raise ValidationError({"items": "اختر علاجاً واحداً على الأقل"})
+    rx_date = data.get("rx_date")
+    try:
+        rx_date = datetime.strptime(str(rx_date), "%Y-%m-%d").date() if rx_date else timezone.localdate()
+    except ValueError:
+        raise ValidationError({"rx_date": "تاريخ غير صحيح"})
+    return items, rx_date, (data.get("extra_notes") or "").strip()[:5000]
+
+
 class TreatmentRecordListView(APIView):
-    """تاريخ العلاجات — every treatments sheet printed for this patient.
-    GET: doctor + secretary. POST: saved automatically by treatments.html
-    when printing with a patient selected (doctor + secretary)."""
+    """تاريخ العلاجات — every treatments sheet saved for this patient.
+    GET: doctor + secretary. POST: saved by treatments.html (زر الحفظ, or
+    automatically when printing with a patient selected; doctor + secretary)."""
     permission_classes = [IsAuthenticated, IsClinicStaff]
-    ITEM_FIELDS = ("name", "count", "time", "interval", "details")
 
     def get(self, request, patient_id):
         patient = get_patient_or_403(request, patient_id)
@@ -1709,28 +1733,12 @@ class TreatmentRecordListView(APIView):
 
     def post(self, request, patient_id):
         patient = get_patient_or_403(request, patient_id)
-        raw_items = request.data.get("items") or []
-        if not isinstance(raw_items, list):
-            raise ValidationError({"items": "صيغة غير صحيحة"})
-        items = []
-        for it in raw_items[:50]:
-            if not isinstance(it, dict):
-                continue
-            clean = {f: str(it.get(f) or "").strip()[:2000] for f in self.ITEM_FIELDS}
-            if clean["name"]:
-                items.append(clean)
-        if not items:
-            raise ValidationError({"items": "اختر علاجاً واحداً على الأقل"})
-        rx_date = request.data.get("rx_date")
-        try:
-            rx_date = datetime.strptime(str(rx_date), "%Y-%m-%d").date() if rx_date else timezone.localdate()
-        except ValueError:
-            raise ValidationError({"rx_date": "تاريخ غير صحيح"})
+        items, rx_date, extra_notes = _clean_treatment_payload(request.data)
         record = TreatmentRecord.objects.create(
             patient=patient,
             rx_date=rx_date,
             items=items,
-            extra_notes=(request.data.get("extra_notes") or "").strip()[:5000],
+            extra_notes=extra_notes,
             created_by=request.user,
         )
         return Response(_treatment_record_json(record), status=status.HTTP_201_CREATED)
@@ -1738,6 +1746,23 @@ class TreatmentRecordListView(APIView):
 
 class TreatmentRecordDetailView(APIView):
     permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def put(self, request, patient_id, record_id):
+        """Edit a saved sheet. Doctor: any record. Secretary: only records
+        she created herself (so she can keep saving the sheet she is on)."""
+        patient = get_patient_or_403(request, patient_id)
+        try:
+            record = TreatmentRecord.objects.get(id=record_id, patient=patient)
+        except TreatmentRecord.DoesNotExist:
+            raise NotFound("السجل غير موجود")
+        if request.user.role != "doctor" and record.created_by_id != request.user.id:
+            raise PermissionDenied("تعديل سجل العلاجات متاح للطبيب فقط")
+        items, rx_date, extra_notes = _clean_treatment_payload(request.data)
+        record.items = items
+        record.rx_date = rx_date
+        record.extra_notes = extra_notes
+        record.save(update_fields=["items", "rx_date", "extra_notes"])
+        return Response(_treatment_record_json(record))
 
     def delete(self, request, patient_id, record_id):
         if request.user.role != "doctor":

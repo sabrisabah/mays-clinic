@@ -221,6 +221,7 @@
           <div class="overflow-warn" id="overflowWarn">⚠ المحتوى أطول من مربع Rx — قلّل عدد العلاجات أو اختصر التفاصيل.</div>
 
           <div class="btn-row" style="margin-top:14px;">
+            <button type="button" class="btn" id="saveBtn">💾 حفظ</button>
             <button type="button" class="btn" id="printBtn">🖨 طباعة (A5)</button>
             <button type="button" class="btn secondary" id="resetBtn">مسح</button>
           </div>
@@ -530,40 +531,70 @@ try {
 ["offX", "offY", "printLh"].forEach((id) => $(id).addEventListener("input", applyPrintSettings));
 $("printLh").addEventListener("change", applyPrintSettings);
 
-// Every print with a patient selected is saved to that patient's file
-// ("تاريخ العلاجات" tab in patient.html). Printing the exact same sheet
-// again (e.g. a reprint after a paper jam) doesn't create a duplicate.
+// A sheet is saved to the patient's file ("تاريخ العلاجات" tab in patient.html)
+// either with the 💾 حفظ button or automatically when printing with a patient
+// selected. After the first save (or when opened from the history tab with
+// ?edit=ID) the page is linked to that record, so saving/printing again
+// UPDATES it instead of creating a duplicate. Identical content is never
+// re-sent.
+let editingRecordId = null;
 let lastSavedKey = null;
-async function saveToPatientHistory() {
-  if (!patient) return true;
+
+function setEditMode(id) {
+  editingRecordId = id;
+  $("saveBtn").textContent = id ? "💾 حفظ التعديلات" : "💾 حفظ";
+}
+
+async function saveToPatientHistory(manual) {
+  if (!patient) {
+    if (manual) showMsg("اختر مريضاً أولاً ليتم حفظ العلاجات في ملفه.");
+    return !manual;
+  }
   const payload = {
     rx_date: $("rxDate").value,
     items: selected.map((s) => ({ name: s.name, count: s.count || "", time: s.time || "", interval: s.interval || "", details: s.details || "" })),
     extra_notes: $("extraNotes").value.trim(),
   };
-  const key = patient.patient_id + "|" + JSON.stringify(payload);
-  if (key === lastSavedKey) return true;
+  const keyOf = () => patient.patient_id + "|" + (editingRecordId || "") + "|" + JSON.stringify(payload);
+  if (keyOf() === lastSavedKey) {
+    if (manual) showMsg("✔ العلاجات محفوظة (لا توجد تعديلات جديدة).", "success");
+    return true;
+  }
+  const base = `/api/patients/${patient.patient_id}/treatment-records`;
   try {
-    await apiFetch(`/api/patients/${patient.patient_id}/treatment-records`, { method: "POST", body: JSON.stringify(payload) });
-    lastSavedKey = key;
-    showMsg("✔ تم حفظ العلاجات في ملف المريض (تاريخ العلاجات).", "success");
+    if (editingRecordId) {
+      await apiFetch(`${base}/${editingRecordId}`, { method: "PUT", body: JSON.stringify(payload) });
+      showMsg("✔ تم تحديث العلاجات في ملف المريض.", "success");
+    } else {
+      const rec = await apiFetch(base, { method: "POST", body: JSON.stringify(payload) });
+      setEditMode(rec.id);
+      showMsg("✔ تم حفظ العلاجات في ملف المريض (تاريخ العلاجات).", "success");
+    }
+    lastSavedKey = keyOf();
     return true;
   } catch (err) {
     showMsg("تعذّر حفظ العلاجات في ملف المريض: " + err.message);
-    return confirm("تعذّر حفظ العلاجات في ملف المريض. هل تريد الطباعة على أي حال؟");
+    return manual ? false : confirm("تعذّر حفظ العلاجات في ملف المريض. هل تريد الطباعة على أي حال؟");
   }
 }
+
+$("saveBtn").onclick = async () => {
+  if (!selected.length) { showMsg("اختر علاجاً واحداً على الأقل قبل الحفظ."); return; }
+  showMsg("");
+  await saveToPatientHistory(true);
+};
 
 $("printBtn").onclick = async () => {
   if (!selected.length) { showMsg("اختر علاجاً واحداً على الأقل قبل الطباعة."); return; }
   if (!patient && !confirm("لم يتم اختيار مريض. هل تريد الطباعة بدون اسم؟ (لن تُحفظ في أي ملف)")) return;
   showMsg("");
-  if (!(await saveToPatientHistory())) return;
+  if (!(await saveToPatientHistory(false))) return;
   applyPrintSettings();
   window.print();
 };
 $("resetBtn").onclick = () => {
   selected = []; $("extraNotes").value = "";
+  setEditMode(null); lastSavedKey = null;
   selectPatient(null); renderSelected();
 };
 
@@ -585,11 +616,14 @@ $("resetBtn").onclick = () => {
       const list = await apiFetch(`/api/patients`);
       const p = list.find((x) => String(x.patient_id) === pid);
       if (p) selectPatient(p);
-      const fromId = new URLSearchParams(location.search).get("from");
+      const qs = new URLSearchParams(location.search);
+      const editId = qs.get("edit");
+      const fromId = editId || qs.get("from");
       if (p && fromId) {
         const recs = await apiFetch(`/api/patients/${pid}/treatment-records`);
         const r = recs.find((x) => String(x.id) === fromId);
         if (r) {
+          if (editId) { setEditMode(r.id); $("rxDate").value = r.rx_date; }
           selected = r.items.map((it, i) => {
             const t = treatments.find((x) => x.name === it.name);
             return { id: t ? t.id : "old-" + i, name: it.name, details: it.details || "", count: it.count || "", time: it.time || "", interval: it.interval || "" };

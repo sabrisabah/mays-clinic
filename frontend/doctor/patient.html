@@ -3169,7 +3169,7 @@ async function loadTxHistory() {
   const wrap = document.getElementById("txHistoryWrap");
   const recs = await apiFetch(`/api/patients/${patientId}/treatment-records`);
   if (!recs.length) {
-    wrap.innerHTML = `<div class="empty-state">لا توجد علاجات مسجّلة بعد — تُحفظ هنا تلقائياً عند طباعة العلاجات لهذا المريض من صفحة العلاجات.</div>`;
+    wrap.innerHTML = `<div class="empty-state">لا توجد علاجات مسجّلة بعد — تُحفظ هنا عند الضغط على "حفظ" أو عند طباعة العلاجات لهذا المريض من صفحة العلاجات.</div>`;
     return;
   }
   wrap.innerHTML = recs.map((r) => `
@@ -3177,6 +3177,7 @@ async function loadTxHistory() {
       <div class="meta" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
         <span>📅 <b>${escapeHtml(r.rx_date)}</b>${r.created_by ? " — " + escapeHtml(r.created_by) : ""}</span>
         <span class="btn-row" style="margin:0;">
+          ${role === "doctor" ? `<a class="btn small" href="treatments.html?patient=${patientId}&edit=${r.id}">تعديل</a>` : ""}
           <a class="btn small secondary" href="treatments.html?patient=${patientId}&from=${r.id}">إعادة استخدام / طباعة</a>
           ${role === "doctor" ? `<button type="button" class="btn small danger" onclick="deleteTxRecord(${r.id})">حذف</button>` : ""}
         </span>
