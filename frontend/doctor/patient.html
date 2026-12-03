@@ -2731,15 +2731,14 @@ let editingRetatrutideEntryId = null;
 // Dose list = active variants of the "جرعات ريتاتروتايد" service (editable in
 // /admin/clinic/service/). Same parsing as RetatrutideDose.parse_dose_mg.
 const RT_SERVICE_NAME = "جرعات ريتاتروتايد";
-const RT_DEFAULT_DOSES = [2, 3, 4];
+const RT_DEFAULT_DOSES = [0, 2, 3, 4];
 function parseDoseMg(text) {
   const ascii = String(text || "")
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
     .replace(/[٫،]/g, ".");
   const m = ascii.match(/\d+(?:\.\d+)?/);
-  const v = m ? parseFloat(m[0]) : 0;
-  return v > 0 ? v : null;
+  return m ? parseFloat(m[0]) : null; // 0 is valid = "cancel the dose"
 }
 async function loadRetatrutideDoseOptions(extraDose) {
   const sel = document.getElementById("rt_dose");
@@ -2748,24 +2747,36 @@ async function loadRetatrutideDoseOptions(extraDose) {
   try {
     const services = await apiFetch(`/api/services`);
     const svc = services.find((s) => s.name === RT_SERVICE_NAME && s.has_variants);
-    if (svc) doses = (svc.variants || []).filter((v) => v.is_active).map((v) => parseDoseMg(v.name)).filter(Boolean);
+    if (svc) doses = (svc.variants || []).filter((v) => v.is_active).map((v) => parseDoseMg(v.name)).filter((d) => d !== null);
   } catch (err) { /* fall back to defaults below */ }
   doses = [...new Set(doses.length ? doses : RT_DEFAULT_DOSES)];
   if (extraDose && !doses.includes(extraDose)) doses.push(extraDose); // keep an old record's dose editable
   doses.sort((a, b) => a - b);
-  sel.innerHTML = doses.map((d) => `<option value="${d}">${d} ملغم</option>`).join("");
+  sel.innerHTML = doses.map((d) => `<option value="${d}">${d === 0 ? "0 ملغم — إلغاء الجرعة" : d + " ملغم"}</option>`).join("");
   if (previous && doses.map(String).includes(previous)) sel.value = previous;
+  updateRetatrutideCancelHint();
 }
+
+// Dose 0 = cancelled injection → the reason (notes) becomes mandatory.
+function updateRetatrutideCancelHint() {
+  const cancelled = parseFloat(document.getElementById("rt_dose").value) === 0;
+  const notes = document.getElementById("rt_notes");
+  notes.required = cancelled;
+  notes.placeholder = cancelled ? "اكتب سبب إلغاء الجرعة (مطلوب)" : "";
+}
+document.getElementById("rt_dose").addEventListener("change", updateRetatrutideCancelHint);
 
 async function loadRetatrutide() {
   await loadRetatrutideDoseOptions();
   const entries = await apiFetch(`/api/patients/${patientId}/retatrutide`);
   retatrutideEntries = entries;
   const latest = entries.length ? entries[0] : null;
+  const lastDose = entries.find((e) => e.dose_mg > 0);
   const cards = [];
   if (latest) {
     cards.push(`<span class="badge green">آخر وزن مسجّل: ${latest.weight} كغم</span>`);
-    cards.push(`<span class="badge green">آخر جرعة: ${latest.dose_mg} ملغم</span>`);
+    if (lastDose) cards.push(`<span class="badge green">آخر جرعة: ${lastDose.dose_mg} ملغم</span>`);
+    if (latest.dose_mg === 0) cards.push(`<span class="badge orange">آخر موعد: جرعة ملغاة</span>`);
   }
   document.getElementById("retatrutideSummary").innerHTML =
     cards.length ? cards.join("") : `<span class="badge gray">لا توجد بيانات كافية بعد</span>`;
@@ -2780,8 +2791,8 @@ async function loadRetatrutide() {
       <tr>
         <td>${fmtDate(e.date)}</td>
         <td>الوزن${orderNum}: ${e.weight} كغم</td>
-        <td>الجرعة${orderNum}: ${e.dose_mg} ملغم</td>
-        <td>${escapeHtml(e.notes) || "-"}</td>
+        <td>${e.dose_mg === 0 ? `<span class="badge orange">جرعة ملغاة</span>` : `الجرعة${orderNum}: ${e.dose_mg} ملغم`}</td>
+        <td>${e.dose_mg === 0 ? "السبب: " : ""}${escapeHtml(e.notes) || "-"}</td>
         <td>
           ${role === "doctor" ? `<button class="btn small success" onclick="editRetatrutideDose(${e.id})">تعديل</button>` : ""}
           <button class="btn small danger" onclick="deleteRetatrutideDose(${e.id})">حذف</button>

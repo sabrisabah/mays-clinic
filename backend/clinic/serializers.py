@@ -527,6 +527,12 @@ class RetatrutideDoseCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("جرعة غير صالحة")
         return value
 
+    def validate(self, attrs):
+        # Dose 0 = cancelled injection: the reason (in notes) is mandatory.
+        if attrs["dose_mg"] == 0 and not attrs.get("notes", "").strip():
+            raise serializers.ValidationError({"notes": "اكتب سبب إلغاء الجرعة في الملاحظات"})
+        return attrs
+
 
 class RetatrutideCorrectionLogSerializer(serializers.ModelSerializer):
     actor_name = serializers.CharField(source="actor.full_name", read_only=True, default="")

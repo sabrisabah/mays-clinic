@@ -503,19 +503,20 @@ class RetatrutideDose(models.Model):
     # the clinic edits the list from Django admin. DEFAULT_DOSES is used
     # only when that service has no usable variants.
     SERVICE_NAME = "جرعات ريتاتروتايد"
-    DEFAULT_DOSES = [2.0, 3.0, 4.0]
+    DEFAULT_DOSES = [0.0, 2.0, 3.0, 4.0]
+    # A dose of 0 mg means "this week's injection was cancelled"; the reason
+    # is written in `notes` (required, see RetatrutideDoseCreateSerializer).
 
     @staticmethod
     def parse_dose_mg(text):
-        """First positive number in `text` (Arabic-Indic digits accepted),
-        or None."""
+        """First number (>= 0) in `text` (Arabic-Indic digits accepted),
+        or None. 0 is valid: it is the "cancel the dose" option."""
         import re
         table = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫،", "01234567890123456789..")
         m = re.search(r"\d+(?:\.\d+)?", (text or "").translate(table))
         if not m:
             return None
-        value = float(m.group())
-        return value if value > 0 else None
+        return float(m.group())
 
     @classmethod
     def allowed_doses(cls):
@@ -524,7 +525,7 @@ class RetatrutideDose(models.Model):
         if service:
             for v in service.variants.filter(is_active=True):
                 d = cls.parse_dose_mg(v.name)
-                if d:
+                if d is not None:
                     doses.add(d)
         return sorted(doses) or list(cls.DEFAULT_DOSES)
 
