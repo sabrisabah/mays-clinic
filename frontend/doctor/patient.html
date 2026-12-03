@@ -739,11 +739,7 @@
         <h3 id="retatrutideFormTitle">🔹 إضافة جرعة ريتاتروتايد جديدة</h3>
         <div class="grid-3">
           <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="rt_weight" required></div>
-          <div class="field"><label>الجرعة (ملغم)</label><select id="rt_dose" required>
-            <option value="2">2 ملغم</option>
-            <option value="3">3 ملغم</option>
-            <option value="4">4 ملغم</option>
-          </select></div>
+          <div class="field"><label>الجرعة (ملغم)</label><select id="rt_dose" required></select></div>
           <div class="field"><label>ملاحظات</label><input type="text" id="rt_notes"></div>
         </div>
         <div class="btn-row">
@@ -2732,7 +2728,37 @@ async function loadMounjaroCorrections() {
 let retatrutideEntries = [];
 let editingRetatrutideEntryId = null;
 
+// Dose list = active variants of the "جرعات ريتاتروتايد" service (editable in
+// /admin/clinic/service/). Same parsing as RetatrutideDose.parse_dose_mg.
+const RT_SERVICE_NAME = "جرعات ريتاتروتايد";
+const RT_DEFAULT_DOSES = [2, 3, 4];
+function parseDoseMg(text) {
+  const ascii = String(text || "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٫،]/g, ".");
+  const m = ascii.match(/\d+(?:\.\d+)?/);
+  const v = m ? parseFloat(m[0]) : 0;
+  return v > 0 ? v : null;
+}
+async function loadRetatrutideDoseOptions(extraDose) {
+  const sel = document.getElementById("rt_dose");
+  const previous = sel.value;
+  let doses = [];
+  try {
+    const services = await apiFetch(`/api/services`);
+    const svc = services.find((s) => s.name === RT_SERVICE_NAME && s.has_variants);
+    if (svc) doses = (svc.variants || []).filter((v) => v.is_active).map((v) => parseDoseMg(v.name)).filter(Boolean);
+  } catch (err) { /* fall back to defaults below */ }
+  doses = [...new Set(doses.length ? doses : RT_DEFAULT_DOSES)];
+  if (extraDose && !doses.includes(extraDose)) doses.push(extraDose); // keep an old record's dose editable
+  doses.sort((a, b) => a - b);
+  sel.innerHTML = doses.map((d) => `<option value="${d}">${d} ملغم</option>`).join("");
+  if (previous && doses.map(String).includes(previous)) sel.value = previous;
+}
+
 async function loadRetatrutide() {
+  await loadRetatrutideDoseOptions();
   const entries = await apiFetch(`/api/patients/${patientId}/retatrutide`);
   retatrutideEntries = entries;
   const latest = entries.length ? entries[0] : null;
@@ -2795,10 +2821,11 @@ async function loadRetatrutideCorrections() {
   }
 }
 
-function editRetatrutideDose(entryId) {
+async function editRetatrutideDose(entryId) {
   const entry = retatrutideEntries.find((e) => e.id === entryId);
   if (!entry) return;
   editingRetatrutideEntryId = entryId;
+  await loadRetatrutideDoseOptions(entry.dose_mg);
   document.getElementById("rt_weight").value = entry.weight;
   document.getElementById("rt_dose").value = entry.dose_mg;
   document.getElementById("rt_notes").value = entry.notes || "";

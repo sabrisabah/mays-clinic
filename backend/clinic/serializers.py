@@ -523,7 +523,7 @@ class RetatrutideDoseCreateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate_dose_mg(self, value):
-        if value not in RetatrutideDose.DOSE_CHOICES:
+        if value not in RetatrutideDose.allowed_doses():
             raise serializers.ValidationError("جرعة غير صالحة")
         return value
 

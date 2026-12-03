@@ -496,9 +496,37 @@ class OzempicCorrectionLog(models.Model):
 
 class RetatrutideDose(models.Model):
     """Weekly Retatrutide dose tracking log — same shape as OzempicDose /
-    MounjaroDose; dose steps are 2 / 3 / 4 mg (see DOSE_CHOICES)."""
-    # Allowed doses (mg), enforced in the API serializer.
-    DOSE_CHOICES = [2.0, 3.0, 4.0]
+    MounjaroDose; the allowed doses come from the service catalog (see allowed_doses)."""
+    # Allowed doses (mg) come from the "جرعات ريتاتروتايد" service in the
+    # service catalog (/admin/clinic/service/): each active variant whose
+    # name holds a number (e.g. "٢ ملغم" / "2 mg") is one allowed dose, so
+    # the clinic edits the list from Django admin. DEFAULT_DOSES is used
+    # only when that service has no usable variants.
+    SERVICE_NAME = "جرعات ريتاتروتايد"
+    DEFAULT_DOSES = [2.0, 3.0, 4.0]
+
+    @staticmethod
+    def parse_dose_mg(text):
+        """First positive number in `text` (Arabic-Indic digits accepted),
+        or None."""
+        import re
+        table = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫،", "01234567890123456789..")
+        m = re.search(r"\d+(?:\.\d+)?", (text or "").translate(table))
+        if not m:
+            return None
+        value = float(m.group())
+        return value if value > 0 else None
+
+    @classmethod
+    def allowed_doses(cls):
+        service = Service.objects.filter(name=cls.SERVICE_NAME, is_active=True, has_variants=True).first()
+        doses = set()
+        if service:
+            for v in service.variants.filter(is_active=True):
+                d = cls.parse_dose_mg(v.name)
+                if d:
+                    doses.add(d)
+        return sorted(doses) or list(cls.DEFAULT_DOSES)
 
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="retatrutide_doses")
     date = models.DateTimeField(auto_now_add=True)
