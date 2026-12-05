@@ -3870,6 +3870,14 @@ document.getElementById("current_weight").addEventListener("input", () => {
   currentWeightManuallyEdited = true;
 });
 
+// Deep link: patient.html?id=ID&tab=txhistory opens that tab straight away
+// (used to return here from the treatments page after saving/printing).
+(function openTabFromUrl() {
+  const t = params.get("tab");
+  const link = t && document.querySelector(`.tab-link[data-tab="${CSS.escape(t)}"]`);
+  if (link && link.style.display !== "none") link.click();
+})();
+
 (async function init() {
   try {
     await loadProfile();

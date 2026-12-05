@@ -302,6 +302,13 @@ async function searchPatients(q) {
     });
   } catch (err) { showMsg(err.message); }
 }
+function patientHistoryUrl(p) {
+  return `patient.html?id=${encodeURIComponent(p.patient_id)}&tab=txhistory`;
+}
+function goToPatientHistory() {
+  if (patient) location.href = patientHistoryUrl(patient);
+}
+
 function selectPatient(p) {
   patient = p;
   $("patientResults").classList.remove("open");
@@ -310,6 +317,10 @@ function selectPatient(p) {
   $("patientChip").classList.toggle("show", !!p);
   $("patientChipText").textContent = p ? `${p.full_name} — ملف ${p.file_number}` : "";
   $("ageOverride").value = p && p.age ? p.age : "";
+  // With a patient selected, "back" returns to that patient's
+  // "تاريخ العلاجات" tab instead of the dashboard.
+  $("backLink").href = p ? patientHistoryUrl(p) : rootPath() + dashboardPathForRole(role);
+  $("backLink").textContent = p ? "⬅ ملف المريض" : "⬅ لوحة التحكم";
   render();
 }
 $("clearPatient").onclick = () => { selectPatient(null); $("patientSearch").focus(); };
@@ -581,7 +592,8 @@ async function saveToPatientHistory(manual) {
 $("saveBtn").onclick = async () => {
   if (!selected.length) { showMsg("اختر علاجاً واحداً على الأقل قبل الحفظ."); return; }
   showMsg("");
-  await saveToPatientHistory(true);
+  // After a successful save, go back to the patient's treatment history.
+  if ((await saveToPatientHistory(true)) && patient) setTimeout(goToPatientHistory, 600);
 };
 
 $("printBtn").onclick = async () => {
@@ -590,6 +602,8 @@ $("printBtn").onclick = async () => {
   showMsg("");
   if (!(await saveToPatientHistory(false))) return;
   applyPrintSettings();
+  // Once the print dialog closes, return to the patient's treatment history.
+  if (patient) window.addEventListener("afterprint", () => setTimeout(goToPatientHistory, 300), { once: true });
   window.print();
 };
 $("resetBtn").onclick = () => {
