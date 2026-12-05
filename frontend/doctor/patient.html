@@ -699,7 +699,7 @@
         <div id="mounjaroSummary" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;"></div>
       </div>
       <form id="mounjaroForm" class="card">
-        <h3 id="mounjaroFormTitle">🔹 إضافة جرعة جديدة</h3>
+        <h3 id="mounjaroFormTitle">🔹 إضافة جرعة مونجارو جديدة</h3>
         <div class="grid-3">
           <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="mj_weight" required></div>
           <div class="field">
@@ -998,13 +998,7 @@ if (role === "secretary") {
 
   document.getElementById("secPrescriptionSlot").appendChild(document.getElementById("rxCard"));
 }
-// Logging a NEW weekly weigh-in/dose is now the secretary's job in
-// practice — the doctor keeps full view + delete/correct rights on the
-// Mounjaro log (see loadMounjaro/deleteMounjaroDose), just not this
-// add-entry form specifically.
-if (role === "doctor") {
-  document.getElementById("mounjaroForm").style.display = "none";
-}
+// The Mounjaro add-dose form is shown to both doctor and secretary.
 
 const params = new URLSearchParams(location.search);
 const patientId = params.get("id");
@@ -2665,12 +2659,9 @@ async function editMounjaroDose(entryId) {
 function cancelMounjaroEdit() {
   editingMounjaroEntryId = null;
   document.getElementById("mounjaroForm").reset();
-  document.getElementById("mounjaroFormTitle").textContent = "🔹 إضافة جرعة جديدة";
+  document.getElementById("mounjaroFormTitle").textContent = "🔹 إضافة جرعة مونجارو جديدة";
   document.getElementById("mounjaroFormSubmitBtn").textContent = "إضافة الجرعة";
   document.getElementById("mounjaroFormCancelBtn").style.display = "none";
-  // The add form is hidden entirely for the doctor (see role check near the
-  // top of this script) — only re-hide it for her when leaving edit mode.
-  if (role === "doctor") document.getElementById("mounjaroForm").style.display = "none";
 }
 
 async function deleteMounjaroDose(entryId) {
