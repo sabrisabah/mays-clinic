@@ -40,6 +40,7 @@
       <a href="#" class="tab-link" data-tab="progress">متابعة التقدم</a>
       <a href="#" class="tab-link" data-tab="txhistory">تاريخ العلاجات</a>
       <a href="#" class="tab-link" data-tab="notes">ملاحظات الطبيب</a>
+      <a href="#" class="tab-link" data-tab="wareminders">💬 تذكير واتساب <span id="waTabCount" class="badge gray" style="display:none;"></span></a>
     </div>
 
     <!-- PROFILE TAB -->
@@ -803,6 +804,28 @@
       </div>
     </div>
 
+    <!-- WHATSAPP REMINDERS TAB — every WhatsApp reminder ever sent/attempted
+         for this patient (doctor + secretary). Read-only view over
+         /api/reminders/history?patient_id=…; sending still happens only from
+         the reminder center wizard (the button below just opens it with this
+         patient preselected). -->
+    <style>
+      .wa-status { padding: 2px 10px; border-radius: 10px; font-size: .78rem; font-weight: 700; background: #eee; color: var(--muted); }
+      .wa-status.sent { background: #e0edfb; color: #1a5fa8; }
+      .wa-status.delivered, .wa-status.read { background: #e2f5e9; color: #1c7a3d; }
+      .wa-status.failed { background: #fbe4e1; color: var(--danger); }
+    </style>
+    <div class="tab-panel" id="tab-wareminders" style="display:none;">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h3 style="margin:0;">💬 تذكير واتساب</h3>
+          <a id="waNewReminderLink" class="btn small" href="../reminders/new.html">+ إرسال تذكير جديد</a>
+        </div>
+        <div id="waSummary" style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;"></div>
+        <div id="waRemindersWrap" style="margin-top:12px;"></div>
+      </div>
+    </div>
+
     <!-- SECRETARY'S CONSOLIDATED FOLLOW-UP TAB — shown instead of tab-followup
          for role=secretary only (see the tab-link click handler below). The
          "متابعة مونجارو" and "متابعة وزن" sections reuse the existing
@@ -1118,8 +1141,53 @@ document.querySelectorAll(".tab-link").forEach(link => {
     // of the doctor's clinical FollowUpRecord form (see tab-followup-secretary).
     const targetTab = (link.dataset.tab === "followup" && role === "secretary") ? "followup-secretary" : link.dataset.tab;
     document.getElementById("tab-" + targetTab).style.display = "block";
+    if (link.dataset.tab === "wareminders") loadWaReminders();
   });
 });
+
+// "تذكير واتساب" tab — all WhatsApp reminders of this patient, newest first.
+function waEscape(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+document.getElementById("waNewReminderLink").href = `../reminders/new.html?patient_id=${encodeURIComponent(patientId)}`;
+async function loadWaReminders() {
+  const wrap = document.getElementById("waRemindersWrap");
+  const summary = document.getElementById("waSummary");
+  const countBadge = document.getElementById("waTabCount");
+  try {
+    const rows = await apiFetch(`/api/reminders/history?patient_id=${encodeURIComponent(patientId)}`);
+    const delivered = rows.filter((r) => ["sent", "delivered", "read"].includes(r.status));
+    const failed = rows.filter((r) => r.status === "failed").length;
+    const last = delivered.length ? (delivered[0].sent_at || delivered[0].created_at) : null;
+    countBadge.textContent = rows.length;
+    countBadge.style.display = rows.length ? "" : "none";
+    summary.innerHTML = `
+      <span class="badge gray">عدد التذكيرات: <b>${rows.length}</b></span>
+      <span class="badge green">آخر إرسال: <b>${last ? fmtDate(last) : "-"}</b></span>
+      ${failed ? `<span class="badge red">فشل الإرسال: <b>${failed}</b></span>` : ""}`;
+    if (!rows.length) {
+      wrap.innerHTML = `<div class="empty-state">لم يُرسل لهذا المريض أي تذكير واتساب بعد.</div>`;
+      return;
+    }
+    wrap.innerHTML = `
+      <table>
+        <thead><tr><th>النوع</th><th>القالب</th><th>التاريخ</th><th>الحالة</th><th>أُرسل بواسطة</th></tr></thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr>
+              <td>${waEscape(r.reminder_type_display)}</td>
+              <td>${waEscape(r.template_name)}</td>
+              <td>${fmtDate(r.sent_at || r.created_at)}</td>
+              <td><span class="wa-status ${waEscape(r.status)}">${waEscape(r.status_display)}</span></td>
+              <td>${waEscape(r.sent_by_name || r.created_by_name || "-")}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>`;
+  } catch (err) {
+    wrap.innerHTML = `<div class="msg error">${waEscape(err.message)}</div>`;
+  }
+}
+loadWaReminders();
 
 function getCheckedValues(groupId) {
   return Array.from(document.querySelectorAll(`#${groupId} input:checked`)).map(i => i.value);
