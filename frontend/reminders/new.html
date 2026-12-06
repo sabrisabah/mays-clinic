@@ -44,7 +44,7 @@
     <div class="card" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
       <div id="navLinks"></div>
       <h2 style="margin:0;">+ تذكير WhatsApp جديد</h2>
-      <a href="index.html" class="btn small secondary">⬅ العودة للوحة التذكيرات</a>
+      <a href="index.html" id="backLink" class="btn small secondary">⬅ العودة للوحة التذكيرات</a>
     </div>
 
     <div class="card">
@@ -70,7 +70,7 @@
       <!-- STEP 2+: everything after a patient is selected -->
       <div id="afterPatient" style="display:none;">
         <div class="selected-patient-card" id="selectedPatientCard"></div>
-        <button class="btn small secondary" onclick="resetWizard()" style="margin-bottom:16px;">↺ اختيار مريض آخر</button>
+        <button class="btn small secondary" id="pickOtherBtn" onclick="resetWizard()" style="margin-bottom:16px;">↺ اختيار مريض آخر</button>
 
         <h3>🔹 نوع التذكير</h3>
         <div class="grid">
@@ -142,6 +142,22 @@ refreshUserChip("userChip", (role === "doctor" ? "د. " : "") + Auth.getName());
 document.getElementById("navLinks").innerHTML = role === "doctor"
   ? `<a href="../doctor/dashboard.html" class="btn small secondary">لوحة الطبيب</a>`
   : `<a href="../secretary/dashboard.html" class="btn small secondary">لوحة السكرتيرة</a>`;
+
+// Opened from inside a patient's file (tab "تذكير واتساب"): stay in that
+// patient's context — back link, cancel and post-send all return to the same
+// patient file instead of the reminder center.
+const _ctxQs = new URLSearchParams(location.search);
+const _ctxPid = _ctxQs.get("patient_id");
+const FROM_PATIENT_URL = (_ctxQs.get("from") === "patient" && _ctxPid && /^\d+$/.test(_ctxPid))
+  ? `../doctor/patient.html?id=${_ctxPid}&tab=wareminders`
+  : "";
+if (FROM_PATIENT_URL) {
+  document.getElementById("navLinks").innerHTML = "";
+  const back = document.getElementById("backLink");
+  back.href = FROM_PATIENT_URL;
+  back.textContent = "⬅ العودة لملف المريض";
+  document.getElementById("pickOtherBtn").style.display = "none";
+}
 
 const msgEl = document.getElementById("msg");
 
@@ -223,6 +239,7 @@ function renderSelectedPatientCard() {
 }
 
 function resetWizard() {
+  if (FROM_PATIENT_URL) { window.location.href = FROM_PATIENT_URL; return; }
   selectedPatient = null;
   currentTemplate = null;
   autoFillValues = {};
@@ -457,7 +474,7 @@ async function confirmAndSend(forceResend) {
     showMsg(msgEl, "✅ تم إرسال التذكير بنجاح عبر WhatsApp", "success");
     document.getElementById("previewSection").style.display = "none";
     document.getElementById("fieldsSection").style.display = "none";
-    setTimeout(() => { window.location.href = "history.html"; }, 1200);
+    setTimeout(() => { window.location.href = FROM_PATIENT_URL || "history.html"; }, 1200);
   } catch (err) {
     closeConfirmModal();
     showMsg(msgEl, err.message, "error");

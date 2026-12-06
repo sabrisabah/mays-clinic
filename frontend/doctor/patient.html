@@ -1149,7 +1149,7 @@ document.querySelectorAll(".tab-link").forEach(link => {
 function waEscape(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-document.getElementById("waNewReminderLink").href = `../reminders/new.html?patient_id=${encodeURIComponent(patientId)}`;
+document.getElementById("waNewReminderLink").href = `../reminders/new.html?patient_id=${encodeURIComponent(patientId)}&from=patient`;
 async function loadWaReminders() {
   const wrap = document.getElementById("waRemindersWrap");
   const summary = document.getElementById("waSummary");
@@ -1188,6 +1188,11 @@ async function loadWaReminders() {
   }
 }
 loadWaReminders();
+// Coming back from the reminder wizard (…/patient.html?id=X&tab=wareminders)
+// lands directly on this tab.
+if (params.get("tab") === "wareminders") {
+  document.querySelector('.tab-link[data-tab="wareminders"]').click();
+}
 
 function getCheckedValues(groupId) {
   return Array.from(document.querySelectorAll(`#${groupId} input:checked`)).map(i => i.value);
