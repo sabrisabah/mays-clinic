@@ -1230,14 +1230,26 @@ class MounjaroDoseDetailView(APIView):
         except MounjaroDose.DoesNotExist:
             raise NotFound("السجل غير موجود")
 
-        serializer = sz.MounjaroDoseCreateSerializer(data=request.data)
+        serializer = sz.MounjaroDoseCreateSerializer(
+            data=request.data, context={"current_dose": entry.dose_mg}
+        )
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
         entry.weight = data["weight"]
         entry.dose_mg = data["dose_mg"]
         entry.notes = data.get("notes", "")
-        entry.save(update_fields=["weight", "dose_mg", "notes"])
+        fields = ["weight", "dose_mg", "notes"]
+        new_day = data.get("date")
+        # The server runs in UTC but the clinic (and the date the doctor
+        # sees/picks in the browser) is Baghdad time — compare in that zone.
+        local = entry.date.astimezone(sz.CLINIC_TZ)
+        if new_day and new_day != local.date():
+            # Move the entry to the chosen day, keeping its original time of
+            # day so the newest-first ordering stays stable within a day.
+            entry.date = local.replace(year=new_day.year, month=new_day.month, day=new_day.day)
+            fields.append("date")
+        entry.save(update_fields=fields)
         return Response(sz.MounjaroDoseSerializer(entry).data)
 
     def delete(self, request, patient_id, entry_id):

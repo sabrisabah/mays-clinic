@@ -708,7 +708,9 @@
             <select id="mj_dose" required></select>
           </div>
           <div class="field"><label>ملاحظات</label><input type="text" id="mj_notes"></div>
+          <div class="field" id="mj_date_field" style="display:none;"><label>تاريخ الجرعة</label><input type="date" id="mj_date"></div>
         </div>
+        <div id="mounjaroFormMsg" class="msg" style="display:none;"></div>
         <div class="btn-row">
           <button type="submit" class="btn" id="mounjaroFormSubmitBtn">إضافة الجرعة</button>
           <button type="button" class="btn secondary" id="mounjaroFormCancelBtn" style="display:none;" onclick="cancelMounjaroEdit()">إلغاء</button>
@@ -2722,6 +2724,13 @@ async function editMounjaroDose(entryId) {
   document.getElementById("mj_weight").value = entry.weight;
   document.getElementById("mj_dose").value = entry.dose_mg;
   document.getElementById("mj_notes").value = entry.notes || "";
+  updateCancelHint("mounjaro");
+  // Date (local calendar day, as shown in the table) — editable only here.
+  const dateInput = document.getElementById("mj_date");
+  dateInput.value = toLocalDateInput(entry.date);
+  dateInput.max = toLocalDateInput(new Date().toISOString());
+  document.getElementById("mj_date_field").style.display = "";
+  document.getElementById("mounjaroFormMsg").style.display = "none";
   document.getElementById("mounjaroFormSubmitBtn").textContent = "حفظ التعديل";
   document.getElementById("mounjaroFormCancelBtn").style.display = "";
   const form = document.getElementById("mounjaroForm");
@@ -2729,9 +2738,20 @@ async function editMounjaroDose(entryId) {
   form.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+// ISO datetime -> "YYYY-MM-DD" in the browser's local time zone (the same
+// day fmtDate() shows in the dose table).
+function toLocalDateInput(iso) {
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 function cancelMounjaroEdit() {
   editingMounjaroEntryId = null;
   document.getElementById("mounjaroForm").reset();
+  document.getElementById("mj_date_field").style.display = "none";
+  document.getElementById("mounjaroFormMsg").style.display = "none";
+  fillDoseSelect("mounjaro"); // drop any old out-of-catalog dose added for the edit
   document.getElementById("mounjaroFormTitle").textContent = "🔹 إضافة جرعة مونجارو جديدة";
   document.getElementById("mounjaroFormSubmitBtn").textContent = "إضافة الجرعة";
   document.getElementById("mounjaroFormCancelBtn").style.display = "none";
@@ -3870,6 +3890,11 @@ document.getElementById("labTestForm").addEventListener("submit", async (e) => {
 document.getElementById("mounjaroForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   hideMsg(msgEl);
+  // Errors are shown right under the form: the page-level #msg sits at the
+  // very top, out of view while the doctor is down in the dose log, so a
+  // rejected save used to look like "nothing happened".
+  const formMsg = document.getElementById("mounjaroFormMsg");
+  hideMsg(formMsg);
   try {
     const payload = {
       weight: parseFloat(document.getElementById("mj_weight").value),
@@ -3877,13 +3902,15 @@ document.getElementById("mounjaroForm").addEventListener("submit", async (e) => 
       notes: document.getElementById("mj_notes").value.trim(),
     };
     if (editingMounjaroEntryId) {
+      const day = document.getElementById("mj_date").value;
+      if (day) payload.date = day;
       await apiFetch(`/api/patients/${patientId}/mounjaro/${editingMounjaroEntryId}`, {
         method: "PUT",
         body: JSON.stringify(payload),
       });
       await loadMounjaro();
       cancelMounjaroEdit();
-      showMsg(msgEl, "تم تحديث الجرعة ✅", "success");
+      showMsg(formMsg, "تم تحديث الجرعة ✅", "success");
     } else {
       await apiFetch(`/api/patients/${patientId}/mounjaro`, {
         method: "POST",
@@ -3891,9 +3918,9 @@ document.getElementById("mounjaroForm").addEventListener("submit", async (e) => 
       });
       document.getElementById("mounjaroForm").reset();
       loadMounjaro();
-      showMsg(msgEl, "تمت إضافة الجرعة ✅", "success");
+      showMsg(formMsg, "تمت إضافة الجرعة ✅", "success");
     }
-  } catch (err) { showMsg(msgEl, err.message, "error"); }
+  } catch (err) { showMsg(formMsg, err.message, "error"); }
 });
 
 document.getElementById("progressForm").addEventListener("submit", async (e) => {

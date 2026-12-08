@@ -1,5 +1,11 @@
 import datetime
+from zoneinfo import ZoneInfo
+from django.utils import timezone
 from rest_framework import serializers
+
+# The clinic's local time zone (the server itself runs in UTC). Used where a
+# calendar date picked in the browser must be interpreted as the clinic's day.
+CLINIC_TZ = ZoneInfo("Asia/Baghdad")
 from .models import (
     User, Patient, Assessment, NutritionPlan, ProgressEntry, DoctorNote, FollowUpRecord, MounjaroDose,
     MounjaroCorrectionLog, OzempicDose, OzempicCorrectionLog, RetatrutideDose, RetatrutideCorrectionLog, HealthStatusNote, LabTestEntry,
@@ -453,9 +459,24 @@ class MounjaroDoseCreateSerializer(serializers.Serializer):
     dose_mg = serializers.FloatField()
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
+    # Only used when the doctor edits an existing entry (PUT): the day the
+    # dose was given. Omitted = keep the entry's current date.
+    date = serializers.DateField(required=False)
+
     def validate_dose_mg(self, value):
+        # When editing, the entry's own dose stays valid even if that dose has
+        # since been removed from the catalog — otherwise an old record could
+        # never be edited (every save 400'd with "جرعة غير صالحة").
+        keep = self.context.get("current_dose")
+        if keep is not None and value == keep:
+            return value
         if value not in MounjaroDose.allowed_doses():
             raise serializers.ValidationError("جرعة غير صالحة")
+        return value
+
+    def validate_date(self, value):
+        if value > timezone.localdate(timezone=CLINIC_TZ):
+            raise serializers.ValidationError("لا يمكن أن يكون تاريخ الجرعة في المستقبل")
         return value
 
     def validate(self, attrs):
