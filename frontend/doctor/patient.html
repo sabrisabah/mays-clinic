@@ -39,6 +39,7 @@
       <a href="#" class="tab-link" data-tab="labtests">متابعة التحاليل</a>
       <a href="#" class="tab-link" data-tab="mounjaro">متابعة المونجارو</a>
       <a href="#" class="tab-link" data-tab="contour">جلسات تكسير الدهون وشد الجسم</a>
+      <a href="#" class="tab-link" data-tab="iv">الخدمات الوريدية | IV Therapy</a>
       <a href="#" class="tab-link" data-tab="progress">متابعة التقدم</a>
       <a href="#" class="tab-link" data-tab="txhistory">تاريخ العلاجات</a>
       <a href="#" class="tab-link" data-tab="notes">ملاحظات الطبيب</a>
@@ -758,6 +759,7 @@
 
     <!-- BODY CONTOURING SESSIONS TAB (doctor only — see contour.js) -->
     <div class="tab-panel" id="tab-contour" style="display:none;"><div id="ctRoot"></div></div>
+    <div class="tab-panel" id="tab-iv" style="display:none;"><div id="ivRoot"></div></div>
 
     <!-- PROGRESS TAB -->
     <div class="tab-panel" id="tab-progress" style="display:none;">
@@ -4002,5 +4004,6 @@ document.getElementById("current_weight").addEventListener("input", () => {
 })();
 </script>
 <script src="contour.js"></script>
+<script src="iv.js"></script>
 </body>
 </html>
