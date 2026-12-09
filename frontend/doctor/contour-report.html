@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>تقرير جلسات تكسير الدهون وشد ونحت الجسم</title>
+<style>
+  :root{--g:#3d5a3a;--gd:#283d26;--gl:#eaf0e6;--m:#6b7280}
+  *{box-sizing:border-box}
+  body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#222;margin:0;background:#f4f5f2;line-height:1.6}
+  .bar{position:sticky;top:0;background:var(--g);color:#fff;padding:10px 20px;display:flex;gap:10px;align-items:center}
+  .bar button{background:#fff;color:var(--g);border:0;border-radius:8px;padding:7px 16px;font-weight:700;cursor:pointer;font-family:inherit}
+  .page{max-width:900px;margin:16px auto;background:#fff;padding:28px 34px;box-shadow:0 2px 14px rgba(0,0,0,.08)}
+  h1{margin:0;color:var(--gd);font-size:1.5rem}
+  .sub{color:var(--m);font-size:.85rem;margin:2px 0 14px}
+  h2{background:var(--gl);color:var(--gd);font-size:1.02rem;padding:5px 12px;border-right:5px solid var(--g);margin:20px 0 10px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;font-size:.92rem}
+  .grid b{color:var(--gd)}
+  table{width:100%;border-collapse:collapse;font-size:.88rem;margin:6px 0}
+  th{background:var(--gl);color:var(--gd);padding:5px 8px;border:1px solid #d5ddd0}
+  td{padding:5px 8px;border:1px solid #e1e6dd;text-align:center}
+  td:first-child{text-align:right}
+  .neg{color:#2e7d32;font-weight:700;direction:ltr;display:inline-block}.pos{color:#b3261e;font-weight:700;direction:ltr;display:inline-block}
+  .sess{border:1px solid #d5ddd0;border-radius:8px;padding:10px 14px;margin:10px 0;page-break-inside:avoid}
+  .sess h3{margin:0 0 6px;font-size:.98rem;color:var(--gd)}
+  .tag{display:inline-block;background:var(--gl);border-radius:10px;padding:0 9px;font-size:.78rem;margin-inline-start:6px}
+  .note{font-size:.88rem;margin:3px 0}
+  .muted{color:var(--m);font-size:.8rem}
+  .foot{margin-top:22px;border-top:1px solid #ddd;padding-top:8px;font-size:.78rem;color:var(--m)}
+  @media print{
+    body{background:#fff}.bar{display:none}.page{box-shadow:none;margin:0;padding:0;max-width:none}
+    @page{size:A4;margin:14mm}
+  }
+</style>
+</head>
+<body>
+<div class="bar"><button onclick="window.print()">🖨️ طباعة</button><span id="barMsg">جاري تحميل التقرير...</span></div>
+<div class="page" id="page"></div>
+<script src="../js/api.js"></script>
+<script>
+if (!requireRole(["doctor"])) { throw new Error("redirect"); }
+const pid = new URLSearchParams(location.search).get("id");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fd = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}-${m}-${y}`; };
+const fn = (n) => (n == null ? "—" : String(Math.round(n * 100) / 100));
+const df = (n) => (n == null ? "—" : `<span class="${n < 0 ? "neg" : n > 0 ? "pos" : ""}">${(n > 0 ? "+" : "") + (Math.round(n * 10) / 10).toFixed(1)}</span>`);
+
+function measRows(s, labels) {
+  const keys = Object.keys(labels).filter((k) => s.measures_before[k] != null || s.measures_after[k] != null);
+  if (!keys.length) return '<p class="muted">لم تُسجَّل قياسات لهذه الجلسة.</p>';
+  return `<table><thead><tr><th>القياس</th><th>قبل الجلسة</th><th>بعد الجلسة</th><th>الفرق</th></tr></thead><tbody>${keys.map((k) =>
+    `<tr><td>${esc(labels[k])}</td><td>${fn(s.measures_before[k])}</td><td>${fn(s.measures_after[k])}</td><td>${df(s.diffs[k])}</td></tr>`).join("")}</tbody></table>`;
+}
+
+function sinceRows(sessions, labels) {
+  const done = sessions.filter((s) => s.status === "completed");
+  return Object.keys(labels).map((k) => {
+    let first = null, last = null, count = 0;
+    done.forEach((s) => [s.measures_before[k], s.measures_after[k]].forEach((v) => {
+      if (v == null) return; count += 1; if (!first) first = { v, n: s.session_number }; last = { v, n: s.session_number };
+    }));
+    return { label: labels[k], first, last, diff: count >= 2 ? last.v - first.v : null };
+  }).filter((r) => r.first);
+}
+
+(async () => {
+  try {
+    const d = await apiFetch(`/api/patients/${encodeURIComponent(pid)}/contour`);
+    const L = d.meta.measure_labels, p = d.plan, l = d.latest;
+    const since = sinceRows(d.sessions, L);
+    document.title = `تقرير جلسات — ${d.patient.full_name}`;
+    document.getElementById("page").innerHTML = `
+      <h1>تقرير جلسات تكسير الدهون وشد ونحت الجسم</h1>
+      <div class="sub">عيادة دكتورة ميس الربيعي — تاريخ الطباعة: ${fd(new Date().toISOString())}</div>
+      <h2>بيانات المريض</h2>
+      <div class="grid">
+        <div><b>الاسم:</b> ${esc(d.patient.full_name)}</div><div><b>رقم الملف:</b> ${esc(d.patient.file_number)}</div>
+        <div><b>العمر:</b> ${d.patient.age || "—"}</div>
+        <div><b>آخر وزن:</b> ${l.weight != null ? fn(l.weight) + " كغم" : "—"} ${l.weight_date ? `<span class="muted">(${fd(l.weight_date)})</span>` : ""}</div>
+        <div><b>آخر طول:</b> ${l.height_cm != null ? fn(l.height_cm) + " سم" : "—"} ${l.height_date ? `<span class="muted">(${fd(l.height_date)})</span>` : ""}</div>
+      </div>
+      <h2>خطة الجلسات</h2>
+      <div class="grid">
+        <div><b>المقررة:</b> ${p.planned_sessions}</div><div><b>المنجزة:</b> ${p.completed_sessions}</div><div><b>المتبقية:</b> ${p.remaining_sessions}</div>
+        <div><b>الجلسة القادمة:</b> ${p.next_session_at ? fd(p.next_session_at) : "—"}</div>
+      </div>
+      ${p.assessment ? `<p class="note"><b>تقييم الحالة:</b> ${esc(p.assessment)}</p>` : ""}
+      ${p.contraindications ? `<p class="note"><b>موانع الإجراء:</b> ${esc(p.contraindications)}</p>` : ""}
+      <h2>تطور النتائج منذ بداية الخطة</h2>
+      ${since.length ? `<table><thead><tr><th>القياس</th><th>أول قياس</th><th>أحدث قياس</th><th>التغير</th></tr></thead><tbody>${since.map((r) =>
+        `<tr><td>${esc(r.label)}</td><td>${fn(r.first.v)} <span class="muted">(جلسة ${r.first.n})</span></td><td>${fn(r.last.v)} <span class="muted">(جلسة ${r.last.n})</span></td><td>${df(r.diff)}</td></tr>`).join("")}</tbody></table>
+        <p class="muted">التغير = أحدث قياس − أول قياس (السالب يعني انخفاضاً)، من الجلسات المكتملة فقط.</p>` : '<p class="muted">لا توجد قياسات في جلسات مكتملة بعد.</p>'}
+      <h2>تفاصيل الجلسات (${d.sessions.length})</h2>
+      ${d.sessions.map((s) => `
+        <div class="sess">
+          <h3>جلسة رقم ${s.session_number} — ${fd(s.session_date)}${s.session_time ? " " + s.session_time : ""}<span class="tag">${esc(s.status_label)}</span></h3>
+          <p class="note"><b>الجهاز:</b> ${esc(s.device_name || "—")} &nbsp; <b>الإجراء:</b> ${esc(s.procedure_label)} &nbsp; <b>المنطقة:</b> ${esc(s.areas_label || "—")} &nbsp; <b>المدة:</b> ${s.duration_minutes ?? "—"} دقيقة
+            ${s.energy_value != null ? ` &nbsp; <b>الطاقة:</b> ${fn(s.energy_value)} ${esc(s.energy_unit)}` : ""}</p>
+          ${s.device_settings.length ? `<p class="note"><b>إعدادات الجهاز:</b> ${s.device_settings.map((x) => `${esc(x.label)}: ${esc(x.value)}${x.unit ? " " + esc(x.unit) : ""}`).join("، ")}</p>` : ""}
+          ${measRows(s, L)}
+          ${s.notes ? `<p class="note"><b>ملاحظات الجلسة:</b> ${esc(s.notes)}</p>` : ""}
+          ${s.doctor_notes ? `<p class="note"><b>ملاحظات الطبيبة:</b> ${esc(s.doctor_notes)}</p>` : ""}
+          ${s.patient_response ? `<p class="note"><b>استجابة المريض:</b> ${esc(s.patient_response)}</p>` : ""}
+          ${s.side_effects ? `<p class="note"><b>الأعراض الجانبية:</b> ${esc(s.side_effects)}</p>` : ""}
+        </div>`).join("") || '<p class="muted">لا توجد جلسات مسجلة.</p>'}
+      <div class="foot">هذا التقرير لا يتضمن الصور ولا التفاصيل المالية. الفرق = بعد الجلسة − قبل الجلسة، والقيمة السالبة تعني انخفاضاً، و«—» تعني أن إحدى القيمتين غير مدخلة.</div>`;
+    document.getElementById("barMsg").textContent = "جاهز للطباعة";
+  } catch (err) {
+    document.getElementById("barMsg").textContent = "";
+    document.getElementById("page").innerHTML = `<p style="color:#b3261e">${esc(err.message)}</p>`;
+  }
+})();
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ملف المريض — عيادة دكتورة ميس الربيعي</title>
 <link rel="stylesheet" href="../css/style.css">
+<link rel="stylesheet" href="contour.css">
 </head>
 <body>
   <div class="topbar">
@@ -37,6 +38,7 @@
       <a href="#" class="tab-link" data-tab="followup">ملف المتابعة</a>
       <a href="#" class="tab-link" data-tab="labtests">متابعة التحاليل</a>
       <a href="#" class="tab-link" data-tab="mounjaro">متابعة المونجارو</a>
+      <a href="#" class="tab-link" data-tab="contour">جلسات تكسير الدهون وشد الجسم</a>
       <a href="#" class="tab-link" data-tab="progress">متابعة التقدم</a>
       <a href="#" class="tab-link" data-tab="txhistory">تاريخ العلاجات</a>
       <a href="#" class="tab-link" data-tab="notes">ملاحظات الطبيب</a>
@@ -754,6 +756,9 @@
       </div>
     </div>
 
+    <!-- BODY CONTOURING SESSIONS TAB (doctor only — see contour.js) -->
+    <div class="tab-panel" id="tab-contour" style="display:none;"><div id="ctRoot"></div></div>
+
     <!-- PROGRESS TAB -->
     <div class="tab-panel" id="tab-progress" style="display:none;">
       <form id="progressForm" class="card">
@@ -1002,7 +1007,7 @@ refreshUserChip("userChip", (role === "doctor" ? "د. " : "") + Auth.getName());
 // below and the tab-link click handler. Mounjaro/progress get their own
 // separate tab-links hidden for her since those sections now live inside
 // that consolidated tab instead (same underlying panels, just relocated).
-const SECRETARY_HIDDEN_TABS = ["plan", "labtests", "notes", "mounjaro", "progress"];
+const SECRETARY_HIDDEN_TABS = ["plan", "labtests", "notes", "mounjaro", "progress", "contour"];
 if (role === "secretary") {
   document.getElementById("backLink").href = "../secretary/dashboard.html";
   document.querySelectorAll(".tab-link").forEach((link) => {
@@ -3996,5 +4001,6 @@ document.getElementById("current_weight").addEventListener("input", () => {
   }
 })();
 </script>
+<script src="contour.js"></script>
 </body>
 </html>

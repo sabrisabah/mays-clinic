@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "clinic",
     "reminders",
     "booking",
+    "bodycontour",
 ]
 
 # ---- WhatsApp Reminder Center ----
