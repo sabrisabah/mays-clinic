@@ -28,18 +28,21 @@ class IVTests(TestCase):
         self.assertEqual(self.c.put(f"{self.base}/sessions/{sid}", self.body(), format="json").status_code, 403)
         self.assertEqual(self.c.delete(f"{self.base}/sessions/{sid}").status_code, 403)
 
-    def test_iron_requires_type(self):
+    def test_iron_type_is_doctor_only(self):
         self.c.force_authenticate(self.sec)
-        r = self.c.post(self.base + "/sessions", self.body(services=["iron_infusion"]), format="json")
-        self.assertEqual(r.status_code, 400)
         r = self.c.post(self.base + "/sessions", self.body(services=["iron_infusion"], iron_type="Venofer"), format="json")
         self.assertEqual(r.status_code, 201)
+        sid = r.data["id"]
+        self.c.force_authenticate(self.doc)
+        self.assertEqual(self.c.get(self.base).data["sessions"][0]["iron_type"], "")
+        r = self.c.put(f"{self.base}/sessions/{sid}", self.body(services=["iron_infusion"], iron_type="Venofer"), format="json")
+        self.assertEqual(r.data["iron_type"], "Venofer")
 
     def test_iron_type_dropped_without_iron_and_empty_services_rejected(self):
         self.c.force_authenticate(self.sec)
         self.assertEqual(self.c.post(self.base + "/sessions", self.body(services=[]), format="json").status_code, 400)
-        self.c.post(self.base + "/sessions", self.body(iron_type="X"), format="json")
         self.c.force_authenticate(self.doc)
+        self.c.post(self.base + "/sessions", self.body(iron_type="X"), format="json")
         self.assertEqual(self.c.get(self.base).data["sessions"][0]["iron_type"], "")
 
     def test_doctor_views_edits_deletes(self):

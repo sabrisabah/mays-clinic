@@ -34,7 +34,7 @@ class IVSessionListView(APIView):
 
     def post(self, request, patient_id):
         patient = _patient(patient_id)
-        clean, errors = svc.validate(request.data)
+        clean, errors = svc.validate(request.data, can_set_iron=request.user.role == "doctor")
         if errors:
             raise ValidationError(errors)
         s = IVSession.objects.create(patient=patient, created_by=request.user, **clean)

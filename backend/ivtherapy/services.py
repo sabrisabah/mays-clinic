@@ -3,7 +3,7 @@ import datetime
 from .models import IRON_KEY, IV_SERVICES, SERVICE_KEYS
 
 
-def validate(data):
+def validate(data, can_set_iron=True):
     errors, clean = {}, {}
     raw = data.get("services")
     services = [s for s in SERVICE_KEYS if isinstance(raw, list) and s in raw]
@@ -14,10 +14,10 @@ def validate(data):
         clean["session_date"] = datetime.date.fromisoformat(str(data.get("session_date") or ""))
     except ValueError:
         errors["session_date"] = "تاريخ غير صالح"
+    # نوع الحديد تكتبه الطبيبة فقط (اختياري).
     iron = str(data.get("iron_type") or "").strip()[:200]
-    if IRON_KEY in services and not iron:
-        errors["iron_type"] = "اكتب نوع الحديد المستخدم"
-    clean["iron_type"] = iron if IRON_KEY in services else ""
+    if can_set_iron:
+        clean["iron_type"] = iron if IRON_KEY in services else ""
     clean["notes"] = str(data.get("notes") or "").strip()[:2000]
     return clean, errors
 

@@ -21,11 +21,11 @@
     const boxes = data.meta.services.map((s) => `
       <label style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid #e3e3e3;border-radius:8px;cursor:pointer;">
         <input type="checkbox" data-svc="${s.key}" ${st.services.includes(s.key) ? "checked" : ""} style="margin-top:4px;">
-        <span><b dir="ltr">${esc(s.name)}</b>${s.desc ? `<br><small style="color:#666;">${esc(s.desc)}</small>` : ""}</span>
+        <span><b dir="ltr">${esc(s.name)}</b>${s.desc && (isDoctor || s.key !== iron) ? `<br><small style="color:#666;">${esc(s.desc)}</small>` : ""}</span>
       </label>
-      ${s.key === iron && st.services.includes(iron) ? `
+      ${isDoctor && s.key === iron && st.services.includes(iron) ? `
         <div style="grid-column:1/-1;margin:-2px 0 4px;">
-          <input id="ivIron" type="text" maxlength="200" placeholder="نوع الحديد المستخدم" value="${esc(st.iron_type)}" style="width:100%;padding:8px;">
+          <input id="ivIron" type="text" maxlength="200" placeholder="اكتب نوع الحديد المستخدم" value="${esc(st.iron_type)}" style="width:100%;padding:8px;">
         </div>` : ""}`).join("");
 
     let history = "";
