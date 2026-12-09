@@ -23,8 +23,10 @@ class IVOverviewView(APIView):
 
     def get(self, request, patient_id):
         patient = _patient(patient_id)
-        out = {"meta": svc.meta(), "sessions": []}
-        if request.user.role == "doctor":
+        doctor = request.user.role == "doctor"
+        out = {"meta": svc.meta(), "sessions": [], "history": [
+            svc.serialize_log(l, doctor) for l in patient.iv_logs.select_related("actor")]}
+        if doctor:
             out["sessions"] = [svc.serialize(s) for s in patient.iv_sessions.select_related("created_by")]
         return Response(out)
 
@@ -38,6 +40,7 @@ class IVSessionListView(APIView):
         if errors:
             raise ValidationError(errors)
         s = IVSession.objects.create(patient=patient, created_by=request.user, **clean)
+        svc.log(patient, request.user, "create", s)
         # السكرتيرة لا ترى النتائج: تأكيد الحفظ فقط.
         if request.user.role == "doctor":
             return Response(svc.serialize(s), status=http.HTTP_201_CREATED)
@@ -58,12 +61,16 @@ class IVSessionDetailView(APIView):
         clean, errors = svc.validate(request.data)
         if errors:
             raise ValidationError(errors)
+        before = list(s.services)
         for k, v in clean.items():
             setattr(s, k, v)
         s.updated_by = request.user
         s.save()
+        svc.log(s.patient, request.user, "update", s, before)
         return Response(svc.serialize(s))
 
     def delete(self, request, patient_id, session_id):
-        self._get(patient_id, session_id).delete()
+        s = self._get(patient_id, session_id)
+        svc.log(s.patient, request.user, "delete", s)
+        s.delete()
         return Response(status=http.HTTP_204_NO_CONTENT)

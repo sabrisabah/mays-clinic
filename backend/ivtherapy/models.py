@@ -37,3 +37,22 @@ class IVSession(models.Model):
 
     class Meta:
         ordering = ["-session_date", "-id"]
+
+
+class IVLog(models.Model):
+    """سجل تاريخي لكل إدخال/تعديل/حذف، يبقى حتى بعد حذف الجلسة."""
+    ACTIONS = [("create", "إدخال"), ("update", "تعديل"), ("delete", "حذف")]
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="iv_logs")
+    session_id = models.IntegerField(null=True, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    actor_role = models.CharField(max_length=20, blank=True)
+    action = models.CharField(max_length=10, choices=ACTIONS)
+    session_date = models.DateField(null=True, blank=True)
+    services = models.JSONField(default=list)
+    added = models.JSONField(default=list)      # خدمات أُضيفت (عند التعديل)
+    removed = models.JSONField(default=list)    # خدمات أُزيلت (عند التعديل)
+    iron_type = models.CharField(max_length=200, blank=True)  # للطبيبة فقط
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]

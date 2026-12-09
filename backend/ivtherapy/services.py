@@ -33,3 +33,25 @@ def serialize(s):
 
 def meta():
     return {"services": [{"key": k, "name": n, "desc": d} for k, n, d in IV_SERVICES], "iron_key": IRON_KEY}
+
+
+def log(patient, actor, action, session, before=None):
+    from .models import IVLog
+    before = before or []
+    now = session.services
+    IVLog.objects.create(
+        patient=patient, session_id=session.id, actor=actor, actor_role=actor.role, action=action,
+        session_date=session.session_date, services=now, iron_type=session.iron_type,
+        added=[k for k in now if k not in before] if action == "update" else [],
+        removed=[k for k in before if k not in now] if action == "update" else [])
+
+
+def serialize_log(l, show_iron):
+    return {
+        "id": l.id, "action": l.action, "action_label": l.get_action_display(),
+        "actor": l.actor.full_name if l.actor else "", "actor_role": l.actor_role,
+        "session_date": l.session_date.isoformat() if l.session_date else None,
+        "services": l.services, "added": l.added, "removed": l.removed,
+        "iron_type": l.iron_type if show_iron else "",
+        "at": l.created_at.isoformat(),
+    }

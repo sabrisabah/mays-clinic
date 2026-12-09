@@ -56,3 +56,17 @@ class IVTests(TestCase):
     def test_patient_forbidden(self):
         self.c.force_authenticate(self.p.user)
         self.assertEqual(self.c.get(self.base).status_code, 403)
+
+    def test_history_visible_to_secretary_newest_first_without_iron_type(self):
+        self.c.force_authenticate(self.sec)
+        sid = self.c.post(self.base + "/sessions", self.body(services=["iron_infusion"]), format="json").data["id"]
+        self.c.force_authenticate(self.doc)
+        self.c.put(f"{self.base}/sessions/{sid}", self.body(services=["iron_infusion", "jet_fuel"], iron_type="Venofer"), format="json")
+        self.c.delete(f"{self.base}/sessions/{sid}")
+        self.c.force_authenticate(self.sec)
+        h = self.c.get(self.base).data["history"]
+        self.assertEqual([e["action"] for e in h], ["delete", "update", "create"])
+        self.assertEqual(h[1]["added"], ["jet_fuel"])
+        self.assertTrue(all(e["iron_type"] == "" for e in h))
+        self.c.force_authenticate(self.doc)
+        self.assertEqual(self.c.get(self.base).data["history"][1]["iron_type"], "Venofer")

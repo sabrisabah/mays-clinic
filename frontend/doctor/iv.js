@@ -42,6 +42,18 @@
         ${rows ? `<div style="overflow:auto;"><table class="table" style="width:100%;"><thead><tr><th>التاريخ</th><th>الخدمات</th><th>ملاحظات</th><th>أدخلها</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p style="color:#666;">لا توجد جلسات مسجلة.</p>`}`;
     }
 
+    const fmtAt = (iso) => { const d = new Date(iso); return d.toLocaleString("en-GB", { hour12: false }).replace(",", ""); };
+    const names = (ks) => ks.map((k) => esc(nameOf(k))).join("، ");
+    const hrows = (data.history || []).map((h) => {
+      let what = h.action === "update"
+        ? [h.added.length ? `أُضيف: ${names(h.added)}` : "", h.removed.length ? `أُزيل: ${names(h.removed)}` : ""].filter(Boolean).join(" — ") || "تعديل بدون تغيير في الخدمات"
+        : names(h.services);
+      if (h.iron_type) what += ` — نوع الحديد: ${esc(h.iron_type)}`;
+      return `<tr><td dir="ltr" style="text-align:right;">${fmtAt(h.at)}</td><td>${esc(h.action_label)}</td><td>${h.session_date ? fmtDate(h.session_date) : "—"}</td><td dir="ltr" style="text-align:left;">${what}</td><td>${esc(h.actor)}${h.actor_role === "doctor" ? " (الطبيبة)" : ""}</td></tr>`;
+    }).join("");
+    history += `<h4 style="margin:20px 0 8px;">سجل التغييرات (History) — الأحدث أولًا</h4>
+      ${hrows ? `<div style="overflow:auto;"><table class="table" style="width:100%;"><thead><tr><th>وقت التغيير</th><th>الإجراء</th><th>تاريخ الجلسة</th><th>التفاصيل</th><th>بواسطة</th></tr></thead><tbody>${hrows}</tbody></table></div>` : `<p style="color:#666;">لا توجد تغييرات مسجلة.</p>`}`;
+
     root.innerHTML = `
       <h3 style="margin:0 0 12px;">الخدمات العلاجية الوريدية | IV Therapy</h3>
       ${msg ? `<div style="background:#e8f6ec;padding:8px 12px;border-radius:8px;margin-bottom:10px;">${esc(msg)}</div>` : ""}
