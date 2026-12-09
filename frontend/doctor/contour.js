@@ -1,8 +1,10 @@
-// قسم «جلسات تكسير الدهون وشد ونحت الجسم» داخل ملف المريض (للطبيبة فقط).
+// قسم «جلسات تكسير الدهون وشد ونحت الجسم» داخل ملف المريض.
+// السكرتيرة: تُدخل الجلسات والقياسات والخطة فقط. الطبيبة: ترى النتائج وتعدّل وتحذف وتطبع التقرير.
 // يعتمد على المتغيرات العامة في patient.html: patientId, role, apiFetch.
 (function () {
   "use strict";
-  if (typeof role === "undefined" || role !== "doctor") return;
+  if (typeof role === "undefined" || (role !== "doctor" && role !== "secretary")) return;
+  const isDoctor = role === "doctor";
 
   const root = document.getElementById("ctRoot");
   if (!root) return;
@@ -137,7 +139,7 @@
       <div class="ct-bar">
         <button type="button" class="btn" id="ctSave">💾 حفظ</button>
         <button type="button" class="btn secondary" id="ctNew">＋ إضافة جلسة جديدة</button>
-        <button type="button" class="btn secondary" id="ctPrint">🖨️ طباعة التقرير</button>
+        ${isDoctor ? '<button type="button" class="btn secondary" id="ctPrint">🖨️ طباعة التقرير</button>' : ""}
       </div>
 
       <div class="card ct-card" style="margin-top:14px">
@@ -152,17 +154,17 @@
         <button type="button" class="btn small" id="ctPlanSave">حفظ الخطة</button>
       </div>
 
-      <div class="card ct-card" style="margin-top:14px">
+      ${isDoctor ? `<div class="card ct-card" style="margin-top:14px">
         <h4>التغير منذ بداية الخطة <span class="ct-muted">(أول قياس مسجل ← أحدث قياس)</span></h4>
         <div id="ctSince"></div>
-      </div>
+      </div>` : ""}
 
       <div class="card ct-card" style="margin-top:14px">
         <h4>سجل الجلسات السابقة</h4>
         <div id="ctHistory" style="overflow-x:auto"></div>
       </div>`;
     renderMeasureRows();
-    renderSince();
+    if (isDoctor) renderSince();
     renderHistory();
     wire();
   }
@@ -224,11 +226,11 @@
   function renderHistory() {
     const rows = data.sessions;
     document.getElementById("ctHistory").innerHTML = rows.length
-      ? `<table class="ct-table"><thead><tr><th>رقم الجلسة</th><th>التاريخ</th><th>الحالة</th><th>الجهاز</th><th>المنطقة</th><th>المدة (دقيقة)</th><th>ملاحظات</th><th>إجراءات</th></tr></thead><tbody>${rows.slice().reverse().map((s) => `
+      ? `<table class="ct-table"><thead><tr><th>رقم الجلسة</th><th>التاريخ</th><th>الحالة</th><th>الجهاز</th><th>المنطقة</th><th>المدة (دقيقة)</th><th>ملاحظات</th>${isDoctor ? "<th>إجراءات</th>" : ""}</tr></thead><tbody>${rows.slice().reverse().map((s) => `
         <tr class="${s.id === editingId ? "ct-row-sel" : ""}"><td>${s.session_number}</td><td>${fmtDate(s.session_date)}${s.session_time ? " " + s.session_time : ""}</td>
         <td><span class="ct-status ${s.status}">${esc(s.status_label)}</span></td><td>${esc(s.device_name || "—")}</td><td>${esc(s.areas_label || "—")}</td>
         <td>${s.duration_minutes ?? "—"}</td><td style="text-align:right">${esc(s.notes || "—")}</td>
-        <td class="ct-hist-actions"><button type="button" title="تعديل" data-edit="${s.id}">✏️</button><button type="button" title="حذف" data-del="${s.id}">🗑️</button></td></tr>`).join("")}</tbody></table>`
+        ${isDoctor ? `<td class="ct-hist-actions"><button type="button" title="تعديل" data-edit="${s.id}">✏️</button><button type="button" title="حذف" data-del="${s.id}">🗑️</button></td>` : ""}</tr>`).join("")}</tbody></table>`
       : `<div class="empty-state">لا توجد جلسات مسجلة لهذا المريض بعد.</div>`;
   }
 
@@ -267,7 +269,7 @@
 
     $("ctSave").addEventListener("click", saveSession);
     $("ctNew").addEventListener("click", () => { if (confirmLeave()) { editingId = null; st = blankState(); setDirty(false, "session"); render(); window.scrollTo({ top: root.offsetTop, behavior: "smooth" }); } });
-    $("ctPrint").addEventListener("click", () => {
+    if (isDoctor) $("ctPrint").addEventListener("click", () => {
       if (dirty && !confirm("توجد تغييرات غير محفوظة لن تظهر في التقرير. المتابعة؟")) return;
       window.open(`contour-report.html?id=${encodeURIComponent(patientId)}`, "_blank");
     });

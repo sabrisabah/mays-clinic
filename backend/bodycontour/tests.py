@@ -35,13 +35,31 @@ class ContourApiTests(TestCase):
         d.update(kw)
         return d
 
-    def test_only_doctor(self):
-        for user in (self.secretary, self.patient.user):
-            c = APIClient(); c.force_authenticate(user)
-            self.assertEqual(c.get(self.base).status_code, 403)
-            self.assertEqual(c.post(self.base + "/sessions", self.payload(), format="json").status_code, 403)
-        c = APIClient()
-        self.assertEqual(c.get(self.base).status_code, 401)
+    def test_patient_and_anonymous_blocked(self):
+        c = APIClient(); c.force_authenticate(self.patient.user)
+        self.assertEqual(c.get(self.base).status_code, 403)
+        self.assertEqual(c.post(self.base + "/sessions", self.payload(), format="json").status_code, 403)
+        self.assertEqual(c.put(self.base + "/plan", {"planned_sessions": 3}, format="json").status_code, 403)
+        self.assertEqual(APIClient().get(self.base).status_code, 401)
+
+    def test_secretary_enters_data_but_cannot_edit_or_delete(self):
+        sec = APIClient(); sec.force_authenticate(self.secretary)
+        self.assertEqual(sec.get(self.base).status_code, 200)
+        r = sec.post(self.base + "/sessions", self.payload(), format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        sid = r.json()["id"]
+        self.assertEqual(sec.put(self.base + "/plan", {"planned_sessions": 4}, format="json").status_code, 200)
+        self.assertEqual(sec.put(f"{self.base}/sessions/{sid}", self.payload(notes="x"), format="json").status_code, 403)
+        self.assertEqual(sec.delete(f"{self.base}/sessions/{sid}").status_code, 403)
+        self.assertTrue(ContourSession.objects.filter(id=sid).exists())
+        # الطبيبة تعدّل وتحذف
+        self.assertEqual(self.client.put(f"{self.base}/sessions/{sid}", self.payload(notes="y"), format="json").status_code, 200)
+        self.assertEqual(self.client.delete(f"{self.base}/sessions/{sid}").status_code, 204)
+
+    def test_audit_records_who_entered(self):
+        sec = APIClient(); sec.force_authenticate(self.secretary)
+        sec.post(self.base + "/sessions", self.payload(), format="json")
+        self.assertEqual(SessionAuditLog.objects.get(action="create").actor, self.secretary)
 
     def test_create_numbers_diffs_and_snapshot(self):
         r = self.client.post(self.base + "/sessions", self.payload(), format="json")

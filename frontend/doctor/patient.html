@@ -1007,7 +1007,7 @@ refreshUserChip("userChip", (role === "doctor" ? "د. " : "") + Auth.getName());
 // below and the tab-link click handler. Mounjaro/progress get their own
 // separate tab-links hidden for her since those sections now live inside
 // that consolidated tab instead (same underlying panels, just relocated).
-const SECRETARY_HIDDEN_TABS = ["plan", "labtests", "notes", "mounjaro", "progress", "contour"];
+const SECRETARY_HIDDEN_TABS = ["plan", "labtests", "notes", "mounjaro", "progress"];
 if (role === "secretary") {
   document.getElementById("backLink").href = "../secretary/dashboard.html";
   document.querySelectorAll(".tab-link").forEach((link) => {

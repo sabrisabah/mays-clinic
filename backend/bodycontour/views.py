@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from clinic.models import Patient
-from clinic.permissions import IsDoctor
+from clinic.permissions import IsClinicStaff, IsDoctor
 
 from . import services as svc
 from .models import (
@@ -61,15 +61,16 @@ def _overview(patient):
     }
 
 
+# الصلاحيات: السكرتيرة تُدخل الجلسات والخطة وتقرأ الصفحة؛ التعديل والحذف للطبيبة فقط.
 class ContourOverviewView(APIView):
-    permission_classes = [IsDoctor]
+    permission_classes = [IsClinicStaff]
 
     def get(self, request, patient_id):
         return Response(_overview(_patient(patient_id)))
 
 
 class ContourSessionListView(APIView):
-    permission_classes = [IsDoctor]
+    permission_classes = [IsClinicStaff]
 
     def post(self, request, patient_id):
         patient = _patient(patient_id)
@@ -92,7 +93,7 @@ class ContourSessionListView(APIView):
 
 
 class ContourSessionDetailView(APIView):
-    permission_classes = [IsDoctor]
+    permission_classes = [IsDoctor]  # تعديل/حذف: الطبيبة فقط
 
     def _get(self, patient_id, session_id):
         patient = _patient(patient_id)
@@ -122,7 +123,7 @@ class ContourSessionDetailView(APIView):
 
 
 class ContourPlanView(APIView):
-    permission_classes = [IsDoctor]
+    permission_classes = [IsClinicStaff]
 
     def put(self, request, patient_id):
         patient = _patient(patient_id)
