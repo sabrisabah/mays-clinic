@@ -79,7 +79,20 @@ class MounjaroDoseEditTests(TestCase):
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.date, before)
 
-    def test_secretary_cannot_edit(self):
+    def test_secretary_can_edit(self):
         self.client.force_authenticate(self.secretary)
         r = self.client.put(self.url, {"weight": 80, "dose_mg": 2.5, "notes": ""}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.weight, 80)
+
+    def test_secretary_cannot_delete(self):
+        self.client.force_authenticate(self.secretary)
+        r = self.client.delete(self.url, {"reason": "x"}, format="json")
         self.assertEqual(r.status_code, 403)
+        self.assertTrue(MounjaroDose.objects.filter(id=self.entry.id).exists())
+
+    def test_doctor_can_delete(self):
+        r = self.client.delete(self.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(MounjaroDose.objects.filter(id=self.entry.id).exists())

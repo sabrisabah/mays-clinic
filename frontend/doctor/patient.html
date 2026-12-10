@@ -2709,8 +2709,8 @@ async function loadMounjaro() {
       <td>${e.dose_mg === 0 ? `<span class="badge orange">جرعة ملغاة</span>` : `الجرعة${orderNum}: ${e.dose_mg} ملغم`}</td>
       <td>${e.dose_mg === 0 ? "السبب: " : ""}${escapeHtml(e.notes) || "-"}</td>
       <td>
-        ${role === "doctor" ? `<button class="btn small success" onclick="editMounjaroDose(${e.id})">تعديل</button>` : ""}
-        <button class="btn small danger" onclick="deleteMounjaroDose(${e.id})">حذف</button>
+        <button class="btn small success" onclick="editMounjaroDose(${e.id})">تعديل</button>
+        ${role === "doctor" ? `<button class="btn small danger" onclick="deleteMounjaroDose(${e.id})">حذف</button>` : ""}
       </td>
     </tr>`;
   }).join("");
@@ -2905,8 +2905,8 @@ async function loadRetatrutide() {
         <td>${e.dose_mg === 0 ? `<span class="badge orange">جرعة ملغاة</span>` : `الجرعة${orderNum}: ${e.dose_mg} ملغم`}</td>
         <td>${e.dose_mg === 0 ? "السبب: " : ""}${escapeHtml(e.notes) || "-"}</td>
         <td>
-          ${role === "doctor" ? `<button class="btn small success" onclick="editRetatrutideDose(${e.id})">تعديل</button>` : ""}
-          <button class="btn small danger" onclick="deleteRetatrutideDose(${e.id})">حذف</button>
+          <button class="btn small success" onclick="editRetatrutideDose(${e.id})">تعديل</button>
+          ${role === "doctor" ? `<button class="btn small danger" onclick="deleteRetatrutideDose(${e.id})">حذف</button>` : ""}
         </td>
       </tr>`;
     }).join("");

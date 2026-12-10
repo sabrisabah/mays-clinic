@@ -1228,13 +1228,10 @@ class MounjaroDoseListView(APIView):
 
 
 class MounjaroDoseDetailView(APIView):
-    # In-place editing (weight/dose/notes on an existing entry) is doctor-only
-    # — the secretary's write access stays limited to adding new entries and
-    # deleting (with a documented reason); she doesn't rewrite history.
-    # A doctor edit needs no reason and isn't logged, same as a doctor delete.
+    # Doctor and secretary may add and edit entries; deleting is doctor-only.
     def put(self, request, patient_id, entry_id):
-        if request.user.role != "doctor":
-            raise PermissionDenied("تعديل سجل موجود متاح للطبيب فقط")
+        if request.user.role not in ("doctor", "secretary"):
+            raise PermissionDenied("تعديل سجل موجود متاح للطبيب أو السكرتيرة فقط")
         patient = get_patient_or_403(request, patient_id)
         try:
             entry = MounjaroDose.objects.get(id=entry_id, patient=patient)
@@ -1264,8 +1261,8 @@ class MounjaroDoseDetailView(APIView):
         return Response(sz.MounjaroDoseSerializer(entry).data)
 
     def delete(self, request, patient_id, entry_id):
-        if request.user.role not in ("doctor", "secretary"):
-            raise PermissionDenied("هذا الإجراء متاح للطبيب أو السكرتيرة فقط")
+        if request.user.role != "doctor":
+            raise PermissionDenied("حذف السجل متاح للطبيب فقط")
         patient = get_patient_or_403(request, patient_id)
         try:
             entry = MounjaroDose.objects.get(id=entry_id, patient=patient)
@@ -1427,8 +1424,8 @@ class RetatrutideDoseListView(APIView):
 
 class RetatrutideDoseDetailView(APIView):
     def put(self, request, patient_id, entry_id):
-        if request.user.role != "doctor":
-            raise PermissionDenied("تعديل سجل موجود متاح للطبيب فقط")
+        if request.user.role not in ("doctor", "secretary"):
+            raise PermissionDenied("تعديل سجل موجود متاح للطبيب أو السكرتيرة فقط")
         patient = get_patient_or_403(request, patient_id)
         try:
             entry = RetatrutideDose.objects.get(id=entry_id, patient=patient)
@@ -1451,8 +1448,8 @@ class RetatrutideDoseDetailView(APIView):
         return Response(sz.RetatrutideDoseSerializer(entry).data)
 
     def delete(self, request, patient_id, entry_id):
-        if request.user.role not in ("doctor", "secretary"):
-            raise PermissionDenied("هذا الإجراء متاح للطبيب أو السكرتيرة فقط")
+        if request.user.role != "doctor":
+            raise PermissionDenied("حذف السجل متاح للطبيب فقط")
         patient = get_patient_or_403(request, patient_id)
         try:
             entry = RetatrutideDose.objects.get(id=entry_id, patient=patient)
