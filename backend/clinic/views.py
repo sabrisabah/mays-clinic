@@ -1191,6 +1191,13 @@ class ProgressDeleteView(APIView):
 # entry must document why — logged to MounjaroCorrectionLog, doctor-only
 # visible — a doctor's own deletions need no reason and aren't logged.
 
+def _with_chosen_day(current_dt, new_day):
+    """Return current_dt moved to the calendar day new_day (clinic time zone),
+    keeping its time of day so newest-first ordering stays stable within a day."""
+    local = current_dt.astimezone(sz.CLINIC_TZ)
+    return local.replace(year=new_day.year, month=new_day.month, day=new_day.day)
+
+
 class MounjaroDoseListView(APIView):
     def get(self, request, patient_id):
         patient = get_patient_or_403(request, patient_id)
@@ -1213,6 +1220,10 @@ class MounjaroDoseListView(APIView):
             notes=data.get("notes", ""),
             created_by=request.user,
         )
+        # Doctor and secretary may both choose the date (past or future).
+        if data.get("date"):
+            entry.date = _with_chosen_day(entry.date, data["date"])
+            entry.save(update_fields=["date"])
         return Response(sz.MounjaroDoseSerializer(entry).data, status=status.HTTP_201_CREATED)
 
 
@@ -1407,6 +1418,10 @@ class RetatrutideDoseListView(APIView):
             notes=data.get("notes", ""),
             created_by=request.user,
         )
+        # Doctor and secretary may both choose the date (past or future).
+        if data.get("date"):
+            entry.date = _with_chosen_day(entry.date, data["date"])
+            entry.save(update_fields=["date"])
         return Response(sz.RetatrutideDoseSerializer(entry).data, status=status.HTTP_201_CREATED)
 
 
@@ -1427,7 +1442,12 @@ class RetatrutideDoseDetailView(APIView):
         entry.weight = data["weight"]
         entry.dose_mg = data["dose_mg"]
         entry.notes = data.get("notes", "")
-        entry.save(update_fields=["weight", "dose_mg", "notes"])
+        fields = ["weight", "dose_mg", "notes"]
+        new_day = data.get("date")
+        if new_day and new_day != entry.date.astimezone(sz.CLINIC_TZ).date():
+            entry.date = _with_chosen_day(entry.date, new_day)
+            fields.append("date")
+        entry.save(update_fields=fields)
         return Response(sz.RetatrutideDoseSerializer(entry).data)
 
     def delete(self, request, patient_id, entry_id):

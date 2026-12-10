@@ -711,7 +711,7 @@
             <select id="mj_dose" required></select>
           </div>
           <div class="field"><label>ملاحظات</label><input type="text" id="mj_notes"></div>
-          <div class="field" id="mj_date_field" style="display:none;"><label>تاريخ الجرعة</label><input type="date" id="mj_date"></div>
+          <div class="field" id="mj_date_field"><label>تاريخ الجرعة</label><input type="date" id="mj_date"></div>
         </div>
         <div id="mounjaroFormMsg" class="msg" style="display:none;"></div>
         <div class="btn-row">
@@ -740,6 +740,7 @@
           <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="rt_weight" required></div>
           <div class="field"><label>الجرعة (ملغم)</label><select id="rt_dose" required></select></div>
           <div class="field"><label>ملاحظات</label><input type="text" id="rt_notes"></div>
+          <div class="field" id="rt_date_field"><label>تاريخ الجرعة</label><input type="date" id="rt_date"></div>
         </div>
         <div class="btn-row">
           <button type="submit" class="btn" id="retatrutideSubmitBtn">إضافة الجرعة</button>
@@ -2735,8 +2736,6 @@ async function editMounjaroDose(entryId) {
   // Date (local calendar day, as shown in the table) — editable only here.
   const dateInput = document.getElementById("mj_date");
   dateInput.value = toLocalDateInput(entry.date);
-  dateInput.max = toLocalDateInput(new Date().toISOString());
-  document.getElementById("mj_date_field").style.display = "";
   document.getElementById("mounjaroFormMsg").style.display = "none";
   document.getElementById("mounjaroFormSubmitBtn").textContent = "حفظ التعديل";
   document.getElementById("mounjaroFormCancelBtn").style.display = "";
@@ -2753,11 +2752,24 @@ function toLocalDateInput(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// Date fields of the Mounjaro / Retatrutide forms: open to any day (past or
+// future), defaulting to today. Doctor and secretary both see them.
+function resetDoseDateInputs() {
+  ["mj", "rt"].forEach((p) => {
+    const field = document.getElementById(p + "_date_field");
+    const input = document.getElementById(p + "_date");
+    if (!field || !input) return;
+    field.style.display = "";
+    input.value = toLocalDateInput(new Date().toISOString());
+  });
+}
+resetDoseDateInputs();
+
 function cancelMounjaroEdit() {
   editingMounjaroEntryId = null;
   document.getElementById("mounjaroForm").reset();
-  document.getElementById("mj_date_field").style.display = "none";
   document.getElementById("mounjaroFormMsg").style.display = "none";
+  resetDoseDateInputs();
   fillDoseSelect("mounjaro"); // drop any old out-of-catalog dose added for the edit
   document.getElementById("mounjaroFormTitle").textContent = "🔹 إضافة جرعة مونجارو جديدة";
   document.getElementById("mounjaroFormSubmitBtn").textContent = "إضافة الجرعة";
@@ -2939,6 +2951,7 @@ async function editRetatrutideDose(entryId) {
   document.getElementById("rt_weight").value = entry.weight;
   document.getElementById("rt_dose").value = entry.dose_mg;
   document.getElementById("rt_notes").value = entry.notes || "";
+  document.getElementById("rt_date").value = toLocalDateInput(entry.date);
   document.getElementById("retatrutideFormTitle").textContent = "🔹 تعديل جرعة ريتاتروتايد";
   document.getElementById("retatrutideSubmitBtn").textContent = "حفظ التعديل";
   document.getElementById("retatrutideCancelBtn").style.display = "";
@@ -2948,6 +2961,7 @@ async function editRetatrutideDose(entryId) {
 function cancelRetatrutideEdit() {
   editingRetatrutideEntryId = null;
   document.getElementById("retatrutideForm").reset();
+  resetDoseDateInputs();
   document.getElementById("retatrutideFormTitle").textContent = "🔹 إضافة جرعة ريتاتروتايد جديدة";
   document.getElementById("retatrutideSubmitBtn").textContent = "إضافة الجرعة";
   document.getElementById("retatrutideCancelBtn").style.display = "none";
@@ -2976,6 +2990,8 @@ document.getElementById("retatrutideForm").addEventListener("submit", async (e) 
       dose_mg: parseFloat(document.getElementById("rt_dose").value),
       notes: document.getElementById("rt_notes").value.trim(),
     };
+    const rtDay = document.getElementById("rt_date").value;
+    if (rtDay) payload.date = rtDay;
     if (editingRetatrutideEntryId) {
       await apiFetch(`/api/patients/${patientId}/retatrutide/${editingRetatrutideEntryId}`, {
         method: "PUT",
@@ -3908,9 +3924,9 @@ document.getElementById("mounjaroForm").addEventListener("submit", async (e) => 
       dose_mg: parseFloat(document.getElementById("mj_dose").value),
       notes: document.getElementById("mj_notes").value.trim(),
     };
+    const mjDay = document.getElementById("mj_date").value;
+    if (mjDay) payload.date = mjDay;
     if (editingMounjaroEntryId) {
-      const day = document.getElementById("mj_date").value;
-      if (day) payload.date = day;
       await apiFetch(`/api/patients/${patientId}/mounjaro/${editingMounjaroEntryId}`, {
         method: "PUT",
         body: JSON.stringify(payload),
@@ -3924,6 +3940,7 @@ document.getElementById("mounjaroForm").addEventListener("submit", async (e) => 
         body: JSON.stringify(payload),
       });
       document.getElementById("mounjaroForm").reset();
+      resetDoseDateInputs();
       loadMounjaro();
       showMsg(formMsg, "تمت إضافة الجرعة ✅", "success");
     }

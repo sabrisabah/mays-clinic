@@ -459,8 +459,8 @@ class MounjaroDoseCreateSerializer(serializers.Serializer):
     dose_mg = serializers.FloatField()
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
-    # Only used when the doctor edits an existing entry (PUT): the day the
-    # dose was given. Omitted = keep the entry's current date.
+    # Doctor-chosen day of the dose (past or future, both on add and edit).
+    # Omitted = today on add / keep the entry's current date on edit.
     date = serializers.DateField(required=False)
 
     def validate_dose_mg(self, value):
@@ -472,11 +472,6 @@ class MounjaroDoseCreateSerializer(serializers.Serializer):
             return value
         if value not in MounjaroDose.allowed_doses():
             raise serializers.ValidationError("جرعة غير صالحة")
-        return value
-
-    def validate_date(self, value):
-        if value > timezone.localdate(timezone=CLINIC_TZ):
-            raise serializers.ValidationError("لا يمكن أن يكون تاريخ الجرعة في المستقبل")
         return value
 
     def validate(self, attrs):
@@ -552,6 +547,9 @@ class RetatrutideDoseCreateSerializer(serializers.Serializer):
     weight = serializers.FloatField()
     dose_mg = serializers.FloatField()
     notes = serializers.CharField(required=False, allow_blank=True, default="")
+    # Doctor-chosen day of the dose (past or future); omitted = today on add /
+    # keep the current date on edit.
+    date = serializers.DateField(required=False)
 
     def validate_dose_mg(self, value):
         if value not in RetatrutideDose.allowed_doses():

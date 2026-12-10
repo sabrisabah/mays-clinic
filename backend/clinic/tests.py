@@ -48,10 +48,29 @@ class MounjaroDoseEditTests(TestCase):
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.date.astimezone(CLINIC_TZ).date(), new_day)
 
-    def test_future_date_rejected(self):
-        future = date.today() + timedelta(days=3)
+    def test_future_date_allowed(self):
+        future = timezone.localdate(timezone=CLINIC_TZ) + timedelta(days=3)
         r = self.client.put(self.url, {"weight": 90, "dose_mg": 2.5, "notes": "", "date": future.isoformat()}, format="json")
-        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.date.astimezone(CLINIC_TZ).date(), future)
+
+    def test_doctor_adds_dose_with_chosen_date(self):
+        base = f"/api/patients/{self.patient.id}/mounjaro"
+        for delta in (-7, 5):
+            day = timezone.localdate(timezone=CLINIC_TZ) + timedelta(days=delta)
+            r = self.client.post(base, {"weight": 90, "dose_mg": 2.5, "notes": "", "date": day.isoformat()}, format="json")
+            self.assertEqual(r.status_code, 201, r.content)
+            e = MounjaroDose.objects.latest("id")
+            self.assertEqual(e.date.astimezone(CLINIC_TZ).date(), day)
+
+    def test_secretary_adds_dose_with_chosen_date(self):
+        self.client.force_authenticate(self.secretary)
+        for delta in (-3, 4):
+            day = timezone.localdate(timezone=CLINIC_TZ) + timedelta(days=delta)
+            r = self.client.post(f"/api/patients/{self.patient.id}/mounjaro", {"weight": 90, "dose_mg": 2.5, "notes": "", "date": day.isoformat()}, format="json")
+            self.assertEqual(r.status_code, 201, r.content)
+            self.assertEqual(MounjaroDose.objects.latest("id").date.astimezone(CLINIC_TZ).date(), day)
 
     def test_edit_without_date_keeps_date(self):
         before = self.entry.date
