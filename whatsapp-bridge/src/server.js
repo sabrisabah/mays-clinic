@@ -82,6 +82,23 @@ if (require.main === module) {
   const token = process.env.WA_BRIDGE_TOKEN || "";
   const port = process.env.PORT || 3000;
 
+  // Baileys runs a lot of background async work (app-state sync, key
+  // queries, etc.) that this bridge doesn't control. A stray rejection or
+  // exception in any of that used to take the whole process down — Node
+  // exits on an unhandled rejection by default — which meant Railway killed
+  // and restarted the container every time, taking the WhatsApp session
+  // (and any send in flight) down with it for several seconds each time.
+  // Log it and keep running instead; a transient background error here
+  // shouldn't interrupt message sending.
+  process.on("unhandledRejection", (reason) => {
+    // eslint-disable-next-line no-console
+    console.error("[wa-bridge] unhandled rejection (ignored, process stays up)", reason);
+  });
+  process.on("uncaughtException", (err) => {
+    // eslint-disable-next-line no-console
+    console.error("[wa-bridge] uncaught exception (ignored, process stays up)", err);
+  });
+
   if (!token) {
     // eslint-disable-next-line no-console
     console.warn("[wa-bridge] WARNING: WA_BRIDGE_TOKEN is not set — every request will be rejected with 401 until it is.");

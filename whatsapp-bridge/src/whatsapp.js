@@ -40,18 +40,21 @@ async function start() {
   // environment without the real baileys package installed/network access.
   const baileys = require("@whiskeysockets/baileys");
   const makeWASocket = baileys.default || baileys.makeWASocket;
-  const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys;
+  const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore } = baileys;
 
   fs.mkdirSync(SESSION_DIR, { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
   const { version } = await fetchLatestBaileysVersion();
 
   connectionState = "connecting";
+  const bLogger = pino({ level: "warn" });
   sock = makeWASocket({
     version,
-    auth: state,
-    logger: pino({ level: "warn" }),
-    printQRInTerminal: false,
+    auth: {
+      creds: state.creds,
+      keys: makeCacheableSignalKeyStore(state.keys, bLogger),
+    },
+    logger: bLogger,
     browser: ["Mays Clinic Reminders", "Chrome", "1.0"],
   });
 
@@ -90,9 +93,13 @@ async function start() {
         fs.rmSync(SESSION_DIR, { recursive: true, force: true });
         connectedPhone = null;
       } else {
-        // Any other disconnect (network blip, server restart, etc.) —
-        // reconnect automatically using the still-valid saved session.
-        setTimeout(() => { start().catch((e) => log("reconnect failed", e)); }, 3000);
+        // Any other disconnect (network blip, server restart, a stream error
+        // WhatsApp sent, etc.) — reconnect automatically using the still-valid
+        // saved session. restartRequired (515, expected right after pairing)
+        // reconnects immediately; everything else waits a few seconds so a
+        // flapping server doesn't turn into a tight reconnect loop.
+        const delay = statusCode === DisconnectReason.restartRequired ? 0 : 3000;
+        setTimeout(() => { start().catch((e) => log("reconnect failed", e)); }, delay);
       }
     }
   });
