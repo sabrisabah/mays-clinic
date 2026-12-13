@@ -40,6 +40,7 @@
       <a href="#" class="tab-link" data-tab="mounjaro">متابعة المونجارو</a>
       <a href="#" class="tab-link" data-tab="contour">جلسات تكسير الدهون وشد الجسم</a>
       <a href="#" class="tab-link" data-tab="iv">الخدمات الوريدية | IV Therapy</a>
+      <a href="#" class="tab-link" data-tab="invoices">💳 فواتير المريض</a>
       <a href="#" class="tab-link" data-tab="progress">متابعة التقدم</a>
       <a href="#" class="tab-link" data-tab="txhistory">تاريخ العلاجات</a>
       <a href="#" class="tab-link" data-tab="notes">ملاحظات الطبيب</a>
@@ -761,6 +762,21 @@
     <!-- BODY CONTOURING SESSIONS TAB (doctor only — see contour.js) -->
     <div class="tab-panel" id="tab-contour" style="display:none;"><div id="ctRoot"></div></div>
     <div class="tab-panel" id="tab-iv" style="display:none;"><div id="ivRoot"></div></div>
+
+    <!-- INVOICES TAB — this patient's own invoices. Secretary owns creating
+         and editing them (via invoice.html); the doctor gets a read-only
+         list here (she opens an invoice to view it, or — only while it is
+         locked/fully paid — to correct it). See clinic/views.py::
+         _check_invoice_editable for the server-side version of this rule. -->
+    <div class="tab-panel" id="tab-invoices" style="display:none;">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h3 style="margin:0;">🔹 فواتير المريض</h3>
+          <button type="button" id="newInvoiceBtn" class="btn small" style="display:none;">+ فاتورة جديدة</button>
+        </div>
+        <div id="invoicesWrap" style="margin-top:12px;"></div>
+      </div>
+    </div>
 
     <!-- PROGRESS TAB -->
     <div class="tab-panel" id="tab-progress" style="display:none;">
@@ -3306,6 +3322,52 @@ async function deleteTxRecord(id) {
   } catch (err) { showMsg(msgEl, err.message, "error"); }
 }
 
+function invStatusBadgeClass(st) {
+  if (st === "مدفوعة") return "green";
+  if (st === "غير مدفوعة") return "gray";
+  if (st === "مدفوعة جزئيا") return "orange";
+  if (st === "ملغاة") return "red";
+  if (st === "مستردة") return "blue";
+  return "gray";
+}
+
+async function loadPatientInvoices() {
+  document.getElementById("newInvoiceBtn").style.display = role === "secretary" ? "" : "none";
+  const wrap = document.getElementById("invoicesWrap");
+  const invoices = await apiFetch(`/api/invoices?patient=${patientId}`);
+  if (!invoices.length) {
+    wrap.innerHTML = `<div class="empty-state">لا توجد فواتير بعد.</div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الحالة</th><th>المستحق</th><th>المتبقي</th><th></th></tr></thead>
+      <tbody>
+        ${invoices.map((inv) => `
+          <tr>
+            <td>#${inv.invoice_number}</td>
+            <td>${fmtDate(inv.created_at)}</td>
+            <td><span class="badge ${invStatusBadgeClass(inv.payment_status)}">${escapeHtml(inv.payment_status)}</span></td>
+            <td>${(inv.total_due || 0).toLocaleString("en-US")} د.ع</td>
+            <td>${(inv.remaining_due || 0).toLocaleString("en-US")} د.ع</td>
+            <td><a class="btn small secondary" href="invoice.html?id=${inv.id}">${role === "secretary" ? "فتح" : "عرض"}</a></td>
+          </tr>`).join("")}
+      </tbody>
+    </table>`;
+}
+
+document.getElementById("newInvoiceBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("newInvoiceBtn");
+  btn.disabled = true;
+  try {
+    const invoice = await apiFetch(`/api/invoices`, { method: "POST", body: JSON.stringify({ patient: patientId }) });
+    location.href = `invoice.html?id=${invoice.id}`;
+  } catch (err) {
+    showMsg(msgEl, err.message, "error");
+    btn.disabled = false;
+  }
+});
+
 async function loadNotes() {
   const notes = await apiFetch(`/api/patients/${patientId}/notes`);
   const wrap = document.getElementById("notesWrap");
@@ -4005,6 +4067,7 @@ document.getElementById("current_weight").addEventListener("input", () => {
     await loadRetatrutide();
     await loadProgress();
     await loadTxHistory();
+    await loadPatientInvoices();
     if (role !== "secretary") {
       await loadNpFoods();
       await loadNutritionPlans();

@@ -24,8 +24,8 @@ from .models import (
     NutritionAISettings,
     Treatment, TreatmentRecord,
 )
-from .permissions import IsDoctor, IsClinicStaff
-from .export import build_patient_workbook
+from .permissions import IsDoctor, IsClinicStaff, IsSecretary
+from .export import build_patient_workbook, build_invoice_workbook
 from .utils import (
     compute_bmi,
     compute_whr,
@@ -2055,9 +2055,11 @@ def _invoice_or_404(invoice_id):
 
 def _check_invoice_editable(request, invoice):
     """Shared gate for anything that mutates an invoice or its items.
-    Cancelled/refunded invoices are terminal — nobody edits them. A locked
-    (fully paid) invoice can only be touched by a doctor, and only with a
-    documented reason, which is logged and stored on the invoice."""
+    Cancelled/refunded invoices are terminal — nobody edits them. Day-to-day
+    editing (items, discount, payment) is secretary-only. The one exception:
+    a locked (fully paid) invoice can only be touched by a doctor, and only
+    with a documented reason, which is logged and stored on the invoice —
+    the secretary cannot edit a locked invoice at all."""
     if invoice.payment_status in (Invoice.CANCELLED, Invoice.REFUNDED):
         raise PermissionDenied("لا يمكن تعديل فاتورة ملغاة أو مستردة")
     if invoice.is_locked:
@@ -2070,6 +2072,8 @@ def _check_invoice_editable(request, invoice):
         invoice.last_correction_by = request.user
         invoice.save(update_fields=["last_correction_reason", "last_correction_by"])
         log_action(request.user, "invoice_corrected", invoice=invoice, detail=reason)
+    elif request.user.role != "secretary":
+        raise PermissionDenied("تعديل الفاتورة متاح للسكرتيرة فقط")
 
 
 class InvoiceListCreateView(APIView):
@@ -2111,6 +2115,8 @@ class InvoiceListCreateView(APIView):
         return Response(sz.InvoiceSerializer(qs, many=True).data)
 
     def post(self, request):
+        if request.user.role != "secretary":
+            raise PermissionDenied("إنشاء فاتورة جديدة متاح للسكرتيرة فقط")
         patient_id = request.data.get("patient")
         if not patient_id:
             raise ValidationError({"patient": "اختر المريض"})
@@ -2277,6 +2283,29 @@ class InvoiceActionView(APIView):
 
         invoice = _invoice_or_404(invoice_id)
         return Response(sz.InvoiceSerializer(invoice).data)
+
+
+class InvoiceExportView(APIView):
+    """Secretary-only: exports ONE invoice (header fields + line items) to
+    .xlsx — see clinic/export.py::build_invoice_workbook. Narrower than,
+    and unrelated to, PatientExportView below (that one is the doctor-only
+    full patient-record dump, which happens to include billing)."""
+    permission_classes = [IsSecretary]
+
+    def get(self, request, invoice_id):
+        invoice = _invoice_or_404(invoice_id)
+        wb = build_invoice_workbook(invoice)
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        filename = f"invoice_{invoice.invoice_number}.xlsx"
+        response = HttpResponse(
+            buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+        return response
 
 
 class AuditLogListView(APIView):

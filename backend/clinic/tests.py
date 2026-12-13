@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import MounjaroDose, Patient, Service, ServiceVariant, User
+from .models import Invoice, MounjaroDose, Patient, Service, ServiceVariant, User
 from .serializers import CLINIC_TZ
 
 
@@ -96,3 +96,116 @@ class MounjaroDoseEditTests(TestCase):
         r = self.client.delete(self.url)
         self.assertEqual(r.status_code, 200)
         self.assertFalse(MounjaroDose.objects.filter(id=self.entry.id).exists())
+
+
+
+class InvoicePermissionTests(TestCase):
+    """Secretary owns day-to-day invoice editing; the doctor can only view,
+    except for correcting a locked (fully-paid) invoice, and cancel/refund
+    which stay doctor-only."""
+
+    def setUp(self):
+        self.doctor = User.objects.create_user("doc2@test.local", "x", full_name="Doc", role="doctor")
+        self.secretary = User.objects.create_user("sec2@test.local", "x", full_name="Sec", role="secretary")
+        pu = User.objects.create_user("p2@test.local", "x", full_name="Pat", role="patient")
+        self.patient = Patient.objects.create(user=pu, file_number="T-2")
+        self.client = APIClient()
+
+    def _create_invoice_as_secretary(self):
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        return Invoice.objects.get(id=r.data["id"])
+
+    def test_secretary_creates_invoice(self):
+        invoice = self._create_invoice_as_secretary()
+        self.assertEqual(invoice.patient_id, self.patient.id)
+
+    def test_doctor_cannot_create_invoice(self):
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.assertEqual(r.status_code, 403)
+
+    def test_both_roles_can_view_invoice(self):
+        invoice = self._create_invoice_as_secretary()
+        for user in (self.secretary, self.doctor):
+            self.client.force_authenticate(user)
+            r = self.client.get(f"/api/invoices/{invoice.id}")
+            self.assertEqual(r.status_code, 200, r.content)
+
+    def test_secretary_adds_item_to_unlocked_invoice(self):
+        invoice = self._create_invoice_as_secretary()
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+
+    def test_doctor_cannot_add_item_to_unlocked_invoice(self):
+        invoice = self._create_invoice_as_secretary()
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 403)
+
+    def _lock_invoice(self, invoice):
+        self.client.force_authenticate(self.secretary)
+        self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_payment", "payment_method": "نقدا", "amount_paid": 10000},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        invoice.refresh_from_db()
+        self.assertTrue(invoice.is_locked)
+        return invoice
+
+    def test_secretary_cannot_edit_locked_invoice(self):
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        r = self.client.put(f"/api/invoices/{invoice.id}", {"notes": "x"}, format="json")
+        self.assertEqual(r.status_code, 403)
+
+    def test_doctor_corrects_locked_invoice_with_reason(self):
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        self.client.force_authenticate(self.doctor)
+        r = self.client.put(
+            f"/api/invoices/{invoice.id}",
+            {"notes": "تصحيح", "correction_reason": "خطأ مطبعي"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.last_correction_reason, "خطأ مطبعي")
+
+    def test_doctor_correction_requires_reason(self):
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        self.client.force_authenticate(self.doctor)
+        r = self.client.put(f"/api/invoices/{invoice.id}", {"notes": "x"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_cancel_still_doctor_only(self):
+        invoice = self._create_invoice_as_secretary()
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post(f"/api/invoices/{invoice.id}/action", {"action": "cancel", "reason": "x"}, format="json")
+        self.assertEqual(r.status_code, 403)
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post(f"/api/invoices/{invoice.id}/action", {"action": "cancel", "reason": "x"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_export_is_secretary_only(self):
+        invoice = self._create_invoice_as_secretary()
+        r = self.client.get(f"/api/invoices/{invoice.id}/export")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        self.client.force_authenticate(self.doctor)
+        r = self.client.get(f"/api/invoices/{invoice.id}/export")
+        self.assertEqual(r.status_code, 403)

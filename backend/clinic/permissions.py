@@ -20,3 +20,14 @@ class IsClinicStaff(BasePermission):
             request.user and request.user.is_authenticated
             and request.user.role in ("doctor", "secretary")
         )
+
+
+class IsSecretary(BasePermission):
+    """Secretary-only. Used for invoice actions that are the secretary's
+    job day-to-day (creating an invoice, exporting one to Excel) — separate
+    from IsClinicStaff because here the doctor does NOT get equal access;
+    she can view invoices (IsClinicStaff) but not export/create them."""
+    message = "هذا الإجراء متاح للسكرتيرة فقط"
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and request.user.role == "secretary")

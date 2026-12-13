@@ -26,7 +26,10 @@
           <h2 style="margin:0; display:inline;">فاتورة #<span id="invNumber">-</span></h2>
           <span class="badge gray" id="invStatusBadge" style="margin-right:10px;">-</span>
         </div>
-        <button type="button" class="btn secondary" onclick="printReceipt()">طباعة الإيصال</button>
+        <span id="secretaryInvoiceActions" style="display:none;">
+          <button type="button" class="btn secondary" onclick="printReceipt()">طباعة الإيصال</button>
+          <button type="button" class="btn secondary" id="exportInvoiceBtn">⬇️ تصدير إكسل</button>
+        </span>
       </div>
       <p style="color:var(--muted); font-size:.85rem; margin:8px 0 0;">
         المريض: <b id="invPatientName">-</b> (<span id="invPatientFile">-</span>) — تاريخ الإنشاء: <span id="invCreatedAt">-</span>
@@ -173,6 +176,18 @@ function statusBadgeClass(st) {
 }
 function money(n) { return (n || 0).toLocaleString("en-US") + " د.ع"; }
 
+// Secretary owns day-to-day editing. The one exception: once an invoice is
+// locked (fully paid), only the doctor may touch it, and only with a
+// correction reason (see withCorrectionReason below). A cancelled/refunded
+// invoice is terminal — nobody edits it, mirroring the server-side gate in
+// clinic/views.py::_check_invoice_editable.
+function canEditInvoice() {
+  if (!currentInvoice) return false;
+  if (["ملغاة", "مستردة"].includes(currentInvoice.payment_status)) return false;
+  if (currentInvoice.is_locked) return role === "doctor";
+  return role === "secretary";
+}
+
 // A locked (fully paid) invoice can only be touched by a doctor, and only
 // with a documented correction reason — this mirrors the server-side gate,
 // prompting for the reason up front instead of failing then retrying.
@@ -245,11 +260,26 @@ function renderInvoice() {
   document.getElementById("cancelInvoiceBtn").style.display = inv.payment_status === "مدفوعة" ? "none" : "";
   document.getElementById("refundInvoiceBtn").style.display = ["مدفوعة", "مدفوعة جزئيا"].includes(inv.payment_status) ? "" : "none";
 
-  const terminal = ["ملغاة", "مستردة"].includes(inv.payment_status);
-  document.getElementById("addItemBtn").style.display = terminal ? "none" : "";
-  document.getElementById("addFreeFollowupBtn").style.display = terminal ? "none" : "";
-  document.getElementById("recordPaymentBtn").disabled = terminal;
-  document.getElementById("discSaveBtn").disabled = terminal;
+  // Print/export are secretary-only (the doctor view of an invoice is
+  // read-only, items/discount/payment/notes included — see canEditInvoice()).
+  document.getElementById("secretaryInvoiceActions").style.display = role === "secretary" ? "" : "none";
+
+  const canEdit = canEditInvoice();
+  document.getElementById("addItemBtn").style.display = canEdit ? "" : "none";
+  document.getElementById("addFreeFollowupBtn").style.display = canEdit ? "" : "none";
+
+  document.getElementById("disc_pct").disabled = !canEdit;
+  document.getElementById("disc_reason").disabled = !canEdit;
+  document.getElementById("disc_custom").disabled = !canEdit;
+  document.getElementById("disc_approved_by").disabled = !canEdit;
+  document.getElementById("discSaveBtn").style.display = canEdit ? "" : "none";
+
+  document.getElementById("pay_method").disabled = !canEdit;
+  document.getElementById("pay_amount").disabled = !canEdit;
+  document.getElementById("recordPaymentBtn").style.display = canEdit ? "" : "none";
+
+  document.getElementById("inv_notes").disabled = !canEdit;
+  document.getElementById("notesSaveBtn").style.display = canEdit ? "" : "none";
 }
 
 function renderItems() {
@@ -259,7 +289,7 @@ function renderItems() {
     wrap.innerHTML = `<div class="empty-state">لا توجد أصناف بعد.</div>`;
     return;
   }
-  const terminal = ["ملغاة", "مستردة"].includes(currentInvoice.payment_status);
+  const canEdit = canEditInvoice();
   wrap.innerHTML = `
     <table>
       <thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الوحدة</th><th>المجموع</th><th></th></tr></thead>
@@ -270,7 +300,7 @@ function renderItems() {
             <td>${it.quantity}</td>
             <td>${money(it.unit_price)}</td>
             <td>${money(it.line_total)}</td>
-            <td>${(!terminal && !it.is_free_followup) ? `<button type="button" class="btn small danger" onclick="deleteItem(${it.id})">حذف</button>` : ""}</td>
+            <td>${(canEdit && !it.is_free_followup) ? `<button type="button" class="btn small danger" onclick="deleteItem(${it.id})">حذف</button>` : ""}</td>
           </tr>`).join("")}
       </tbody>
     </table>`;
@@ -482,6 +512,21 @@ function printReceipt() {
   win.focus();
   win.print();
 }
+
+document.getElementById("exportInvoiceBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("exportInvoiceBtn");
+  btn.disabled = true;
+  const originalText = btn.textContent;
+  btn.textContent = "⏳ جاري التصدير...";
+  try {
+    await downloadAuthedFile(`/api/invoices/${invoiceId}/export`, `فاتورة_${currentInvoice.invoice_number}.xlsx`);
+  } catch (err) {
+    showMsg(msgEl, err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+});
 
 (async function init() {
   try {

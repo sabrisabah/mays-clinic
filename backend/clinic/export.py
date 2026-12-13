@@ -291,6 +291,46 @@ def build_patient_workbook(patient):
     return wb
 
 
+def build_invoice_workbook(invoice):
+    """Single-invoice export — secretary-facing (see clinic/views.py::
+    InvoiceExportView). Deliberately narrower than build_patient_workbook:
+    just this one invoice's own header fields and line items, not the
+    patient's whole clinical record."""
+    wb = openpyxl.Workbook()
+    discount_reason = invoice.discount_reason_custom or (
+        invoice.get_discount_reason_key_display() if invoice.discount_reason_key else ""
+    )
+    subtotal = sum(it.line_total() for it in invoice.items.all())
+    discount_amount = round(subtotal * (invoice.discount_pct or 0) / 100)
+
+    ws = _new_sheet(wb, "الفاتورة", ["الحقل", "القيمة"], first=True)
+    for row in [
+        ("رقم الفاتورة", invoice.invoice_number),
+        ("المريض", invoice.patient.user.full_name),
+        ("رقم الملف", invoice.patient.file_number),
+        ("التاريخ", _fmt_dt(invoice.created_at)),
+        ("المجموع الفرعي", subtotal),
+        ("نسبة الخصم %", invoice.discount_pct),
+        ("سبب الخصم", discount_reason),
+        ("قيمة الخصم", discount_amount),
+        ("الإجمالي المستحق", subtotal - discount_amount),
+        ("طريقة الدفع", invoice.payment_method),
+        ("المبلغ المدفوع", invoice.amount_paid),
+        ("حالة الدفع", invoice.payment_status),
+        ("ملاحظات", invoice.notes),
+        ("أُنشئت بواسطة", _who(invoice.created_by)),
+    ]:
+        ws.append(row)
+    _autosize(ws)
+
+    ws = _new_sheet(wb, "الأصناف", ["الصنف", "سعر الوحدة", "الكمية", "الإجمالي", "متابعة مجانية؟"])
+    for it in invoice.items.all():
+        ws.append([it.item_name, it.unit_price, it.quantity, it.line_total(), _bool(it.is_free_followup)])
+    _autosize(ws)
+
+    return wb
+
+
 def build_all_patients_workbook(patients):
     """Same idea as build_patient_workbook, but for many patients at once —
     every sheet becomes "one row per record across ALL selected patients"
