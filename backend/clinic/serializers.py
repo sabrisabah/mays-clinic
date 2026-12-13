@@ -696,14 +696,23 @@ class ServiceVariantSerializer(serializers.ModelSerializer):
 
 class ServiceSerializer(serializers.ModelSerializer):
     variants = ServiceVariantSerializer(many=True, read_only=True)
+    effective_price = serializers.ReadOnlyField()
 
     class Meta:
         model = Service
         fields = [
             "id", "name", "category", "price", "pricing_note",
             "has_variants", "is_active", "price_updated_at", "variants",
+            "offer_price", "offer_active", "effective_price",
         ]
-        read_only_fields = ["id", "price_updated_at", "variants"]
+        read_only_fields = ["id", "price_updated_at", "variants", "effective_price"]
+
+    def validate(self, attrs):
+        offer_active = attrs.get("offer_active", getattr(self.instance, "offer_active", False))
+        offer_price = attrs.get("offer_price", getattr(self.instance, "offer_price", None))
+        if offer_active and offer_price is None:
+            raise serializers.ValidationError({"offer_price": "حدد سعر العرض قبل تفعيله"})
+        return attrs
 
 
 class InvoiceItemSerializer(serializers.ModelSerializer):

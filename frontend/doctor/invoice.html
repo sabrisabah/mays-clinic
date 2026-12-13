@@ -219,9 +219,14 @@ async function loadDoctors() {
 async function loadServices() {
   services = await apiFetch(`/api/services`);
   const sel = document.getElementById("item_service_select");
-  sel.innerHTML = `<option value="">-- اختر خدمة --</option>` + services.map((s) =>
-    `<option value="${s.id}">${escapeHtml(s.name)}${s.has_variants ? "" : " — " + s.price.toLocaleString("en-US") + " د.ع"}</option>`
-  ).join("");
+  sel.innerHTML = `<option value="">-- اختر خدمة --</option>` + services.map((s) => {
+    if (s.has_variants) return `<option value="${s.id}">${escapeHtml(s.name)}</option>`;
+    const onOffer = s.offer_active && s.offer_price != null;
+    const priceLabel = onOffer
+      ? `${s.effective_price.toLocaleString("en-US")} د.ع (عرض 🔥 بدلاً من ${s.price.toLocaleString("en-US")})`
+      : `${s.price.toLocaleString("en-US")} د.ع`;
+    return `<option value="${s.id}">${escapeHtml(s.name)} — ${priceLabel}</option>`;
+  }).join("");
 }
 
 async function loadInvoice() {
@@ -361,7 +366,7 @@ document.getElementById("item_service_select").addEventListener("change", () => 
     document.getElementById("item_unit_price").value = firstVariant ? firstVariant.price : "";
   } else {
     variantField.style.display = "none";
-    document.getElementById("item_unit_price").value = service.price;
+    document.getElementById("item_unit_price").value = service.effective_price;
   }
 });
 document.getElementById("item_variant_select").addEventListener("change", (e) => {

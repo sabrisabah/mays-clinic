@@ -807,8 +807,25 @@ class Service(models.Model):
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="services_added")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Seasonal/promotional offer: a temporary discounted price on this exact
+    # service, toggled on/off by the doctor from دليل الخدمات — no auto
+    # start/end date, manual activation only. `price` itself is untouched so
+    # switching the offer off instantly restores the normal price.
+    offer_price = models.PositiveIntegerField(null=True, blank=True, help_text="السعر أثناء العرض — فارغ يعني لا يوجد عرض")
+    offer_active = models.BooleanField(default=False)
+
     class Meta:
         ordering = ["category", "name"]
+
+    @property
+    def effective_price(self):
+        """The price to charge right now — the offer price while an offer
+        is active and set, otherwise the normal price. Variants are priced
+        independently and are out of scope for this (the doctor can just
+        edit a variant's own price directly)."""
+        if self.offer_active and self.offer_price is not None:
+            return self.offer_price
+        return self.price
 
     def __str__(self):
         return self.name

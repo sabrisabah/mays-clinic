@@ -1977,7 +1977,7 @@ def _bundle_diet_plan_with_consultation(invoice):
     if already_bundled:
         return
     diet_service = Service.objects.filter(name=DIET_PLAN_SERVICE_NAME).first()
-    price = diet_service.price if diet_service else 0
+    price = diet_service.effective_price if diet_service else 0
     order = invoice.items.count()
     InvoiceItem.objects.create(
         invoice=invoice, service=diet_service, item_name=DIET_PLAN_SERVICE_NAME,
@@ -2023,15 +2023,23 @@ class ServiceDetailView(APIView):
         except Service.DoesNotExist:
             raise NotFound("الخدمة غير موجودة")
         old_price = service.price
+        old_offer_active = service.offer_active
         serializer = sz.ServiceSerializer(service, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         new_price = serializer.validated_data.get("price", old_price)
+        new_offer_active = serializer.validated_data.get("offer_active", old_offer_active)
+        new_offer_price = serializer.validated_data.get("offer_price", service.offer_price)
         extra = {}
         if new_price != old_price:
             extra["price_updated_at"] = timezone.now()
         service = serializer.save(**extra)
         if new_price != old_price:
             log_action(request.user, "service_price_changed", detail=f"{service.name}: {old_price} -> {new_price} د.ع")
+        if new_offer_active != old_offer_active:
+            if new_offer_active:
+                log_action(request.user, "service_offer_activated", detail=f"{service.name}: عرض بسعر {new_offer_price} د.ع")
+            else:
+                log_action(request.user, "service_offer_deactivated", detail=f"{service.name}")
         return Response(sz.ServiceSerializer(service).data)
 
 

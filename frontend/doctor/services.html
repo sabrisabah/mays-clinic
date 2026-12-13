@@ -42,6 +42,13 @@
       <div class="field" style="margin-top:10px;">
         <label class="check-item"><input type="checkbox" id="svc_is_active" checked> نشطة (تظهر عند إنشاء الفواتير)</label>
       </div>
+      <div class="card" style="margin-top:14px; background:#fff8ec;">
+        <h4 style="margin:0 0 10px;">🔥 عرض موسمي / خصم مؤقت</h4>
+        <div class="grid">
+          <div class="field"><label>سعر العرض (د.ع)</label><input type="number" id="svc_offer_price" min="0" placeholder="اترك فارغاً إن لم يوجد عرض"></div>
+        </div>
+        <label class="check-item" style="margin-top:8px;"><input type="checkbox" id="svc_offer_active"> العرض مُفعّل الآن (يُظهر هذا السعر بدل السعر الاعتيادي عند اختيار الخدمة)</label>
+      </div>
       <div class="btn-row">
         <button type="button" class="btn" id="serviceSaveBtn">حفظ</button>
         <button type="button" class="btn secondary" id="serviceCancelBtn">إلغاء</button>
@@ -118,16 +125,23 @@ function renderServices() {
             </div>
           </div>
         </td></tr>` : "";
+      const onOffer = !s.has_variants && s.offer_active && s.offer_price != null;
+      const priceCell = s.has_variants
+        ? "حسب الخيار"
+        : onOffer
+          ? `<span style="text-decoration:line-through; color:#888;">${s.price.toLocaleString("en-US")}</span> <strong>${s.offer_price.toLocaleString("en-US")} د.ع</strong> <span class="badge" style="background:#ffedd5;">🔥 عرض</span>`
+          : s.price.toLocaleString("en-US") + " د.ع";
       return `
         <tr>
           <td>${escapeHtml(s.name)}</td>
-          <td>${s.has_variants ? "حسب الخيار" : s.price.toLocaleString("en-US") + " د.ع"}</td>
+          <td>${priceCell}</td>
           <td>${escapeHtml(s.pricing_note || "-")}</td>
           <td>
             <span class="badge ${s.is_active ? "green" : "gray"}">${s.is_active ? "نشطة" : "معطلة"}</span>
             <div class="btn-row" style="margin-top:6px;">
               <button type="button" class="btn small secondary" onclick="editService(${s.id})">تعديل</button>
               <button type="button" class="btn small secondary" onclick="toggleService(${s.id}, ${!s.is_active})">${s.is_active ? "تعطيل" : "تفعيل"}</button>
+              ${!s.has_variants && s.offer_price != null ? `<button type="button" class="btn small secondary" onclick="toggleOffer(${s.id}, ${!s.offer_active})">${s.offer_active ? "إيقاف العرض" : "تفعيل العرض"}</button>` : ""}
             </div>
           </td>
         </tr>
@@ -153,6 +167,8 @@ document.getElementById("newServiceBtn").addEventListener("click", () => {
   document.getElementById("svc_pricing_note").value = "";
   document.getElementById("svc_has_variants").checked = false;
   document.getElementById("svc_is_active").checked = true;
+  document.getElementById("svc_offer_price").value = "";
+  document.getElementById("svc_offer_active").checked = false;
   document.getElementById("serviceFormCard").style.display = "";
   document.getElementById("serviceFormCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
@@ -168,6 +184,8 @@ function editService(id) {
   document.getElementById("svc_pricing_note").value = s.pricing_note || "";
   document.getElementById("svc_has_variants").checked = s.has_variants;
   document.getElementById("svc_is_active").checked = s.is_active;
+  document.getElementById("svc_offer_price").value = s.offer_price ?? "";
+  document.getElementById("svc_offer_active").checked = s.offer_active;
   document.getElementById("serviceFormCard").style.display = "";
   document.getElementById("serviceFormCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -186,8 +204,11 @@ document.getElementById("serviceSaveBtn").addEventListener("click", async () => 
       pricing_note: document.getElementById("svc_pricing_note").value.trim(),
       has_variants: document.getElementById("svc_has_variants").checked,
       is_active: document.getElementById("svc_is_active").checked,
+      offer_price: document.getElementById("svc_offer_price").value === "" ? null : parseInt(document.getElementById("svc_offer_price").value),
+      offer_active: document.getElementById("svc_offer_active").checked,
     };
     if (!payload.name) { showMsg(msgEl, "أدخل اسم الخدمة", "error"); return; }
+    if (payload.offer_active && payload.offer_price == null) { showMsg(msgEl, "حدد سعر العرض قبل تفعيله", "error"); return; }
     if (editingServiceId) {
       await apiFetch(`/api/services/${editingServiceId}`, { method: "PUT", body: JSON.stringify(payload) });
     } else {
@@ -203,6 +224,14 @@ async function toggleService(id, active) {
   try {
     await apiFetch(`/api/services/${id}`, { method: "PUT", body: JSON.stringify({ is_active: active }) });
     await loadServices();
+  } catch (err) { showMsg(msgEl, err.message, "error"); }
+}
+
+async function toggleOffer(id, active) {
+  try {
+    await apiFetch(`/api/services/${id}`, { method: "PUT", body: JSON.stringify({ offer_active: active }) });
+    await loadServices();
+    showMsg(msgEl, active ? "تم تفعيل العرض ✅" : "تم إيقاف العرض", "success");
   } catch (err) { showMsg(msgEl, err.message, "error"); }
 }
 

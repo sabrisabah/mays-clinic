@@ -358,3 +358,58 @@ class InvoiceDietPlanBundleTests(TestCase):
             format="json",
         )
         self.assertEqual(self.invoice.items.count(), 1)
+
+
+class ServiceOfferTests(TestCase):
+    """Seasonal offer: a temporary discounted price on an existing service,
+    doctor-only to manage, manual activation/deactivation only."""
+
+    def setUp(self):
+        self.doctor = User.objects.create_user("doc5@test.local", "x", full_name="Doc", role="doctor")
+        self.secretary = User.objects.create_user("sec5@test.local", "x", full_name="Sec", role="secretary")
+        self.service = Service.objects.create(name="جلسة تذويب الدهون", category="جلسات", price=150000)
+        self.client = APIClient()
+
+    def test_doctor_can_activate_offer(self):
+        self.client.force_authenticate(self.doctor)
+        r = self.client.put(f"/api/services/{self.service.id}", {"offer_price": 100000, "offer_active": True}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["effective_price"], 100000)
+        self.service.refresh_from_db()
+        self.assertEqual(self.service.price, 150000)  # normal price untouched
+
+    def test_secretary_cannot_manage_offer(self):
+        self.client.force_authenticate(self.secretary)
+        r = self.client.put(f"/api/services/{self.service.id}", {"offer_price": 100000, "offer_active": True}, format="json")
+        self.assertEqual(r.status_code, 403)
+
+    def test_cannot_activate_offer_without_price(self):
+        self.client.force_authenticate(self.doctor)
+        r = self.client.put(f"/api/services/{self.service.id}", {"offer_active": True}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_deactivating_offer_restores_normal_price(self):
+        self.client.force_authenticate(self.doctor)
+        self.client.put(f"/api/services/{self.service.id}", {"offer_price": 100000, "offer_active": True}, format="json")
+        r = self.client.put(f"/api/services/{self.service.id}", {"offer_active": False}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["effective_price"], 150000)
+
+    def test_invoice_item_can_be_billed_at_offer_price(self):
+        """The secretary still sends whatever unit_price the picker prefilled
+        (effective_price) — this just confirms the invoice accepts it."""
+        self.client.force_authenticate(self.doctor)
+        self.client.put(f"/api/services/{self.service.id}", {"offer_price": 100000, "offer_active": True}, format="json")
+        self.service.refresh_from_db()
+        pu = User.objects.create_user("p5@test.local", "x", full_name="Pat", role="patient")
+        patient = Patient.objects.create(user=pu, file_number="T-5")
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post("/api/invoices", {"patient": patient.id}, format="json")
+        invoice_id = r.data["id"]
+        r = self.client.post(
+            f"/api/invoices/{invoice_id}/items",
+            {"service": self.service.id, "item_name": self.service.name, "unit_price": self.service.effective_price, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.data["unit_price"], 100000)
