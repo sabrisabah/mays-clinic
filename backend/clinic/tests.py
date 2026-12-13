@@ -130,6 +130,43 @@ class InvoicePermissionTests(TestCase):
         r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
         self.assertEqual(r.status_code, 403)
 
+    def test_creating_invoice_again_reuses_open_unpaid_invoice(self):
+        # One visit shouldn't fragment into two open invoices -- asking for
+        # a new one while the last is still unpaid just hands back the
+        # existing one so the secretary keeps adding to it.
+        invoice = self._create_invoice_as_secretary()
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["id"], invoice.id)
+        self.assertEqual(Invoice.objects.filter(patient=self.patient).count(), 1)
+
+    def test_creating_invoice_again_reuses_open_partial_invoice(self):
+        invoice = self._create_invoice_as_secretary()
+        self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_payment", "payment_method": "نقدا", "amount_paid": 4000},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.payment_status, "مدفوعة جزئيا")
+
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["id"], invoice.id)
+
+    def test_creating_invoice_after_previous_one_paid_makes_a_new_one(self):
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertNotEqual(r.data["id"], invoice.id)
+        self.assertEqual(Invoice.objects.filter(patient=self.patient).count(), 2)
+
     def test_both_roles_can_view_invoice(self):
         invoice = self._create_invoice_as_secretary()
         for user in (self.secretary, self.doctor):

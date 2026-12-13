@@ -2215,6 +2215,21 @@ class InvoiceListCreateView(APIView):
         if not patient_id:
             raise ValidationError({"patient": "اختر المريض"})
         patient = get_patient_or_403(request, patient_id)
+
+        # A patient shouldn't end up with two open (unpaid/partially-paid)
+        # invoices at once — that just splits one visit's billing across
+        # two documents. If one is already open, hand it back instead of
+        # creating a new one, so the secretary keeps adding to it. Once an
+        # invoice is PAID (locked) it's done — a new visit/service (e.g. a
+        # new Mounjaro dose) gets its own fresh invoice as usual.
+        open_invoice = (
+            Invoice.objects.filter(patient=patient, payment_status__in=(Invoice.UNPAID, Invoice.PARTIAL))
+            .order_by("-created_at")
+            .first()
+        )
+        if open_invoice:
+            return Response(sz.InvoiceSerializer(open_invoice).data, status=status.HTTP_200_OK)
+
         invoice = Invoice.objects.create(
             invoice_number=next_invoice_number(),
             patient=patient,
