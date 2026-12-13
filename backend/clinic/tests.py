@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import Invoice, MounjaroDose, Patient, Service, ServiceVariant, User
-from .serializers import CLINIC_TZ
+from .serializers import CLINIC_TZ, InvoiceSerializer
 
 
 class MounjaroDoseEditTests(TestCase):
@@ -213,22 +213,68 @@ class InvoicePermissionTests(TestCase):
         r = self.client.put(f"/api/invoices/{invoice.id}", {"notes": "x"}, format="json")
         self.assertEqual(r.status_code, 403)
 
-    def test_doctor_corrects_locked_invoice_with_reason(self):
+    def test_doctor_corrects_locked_invoice_without_reason_upfront(self):
+        # The doctor's correction goes through immediately -- no reason is
+        # required from her in the moment. The invoice just ends up
+        # "pending a reason" for the secretary to document afterward.
         invoice = self._lock_invoice(self._create_invoice_as_secretary())
         self.client.force_authenticate(self.doctor)
-        r = self.client.put(
-            f"/api/invoices/{invoice.id}",
-            {"notes": "تصحيح", "correction_reason": "خطأ مطبعي"},
+        r = self.client.put(f"/api/invoices/{invoice.id}", {"notes": "تصحيح"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.last_correction_reason, "")
+        self.assertEqual(invoice.last_correction_by, self.doctor)
+        self.assertTrue(InvoiceSerializer(invoice).data["correction_reason_pending"])
+
+    def test_secretary_records_correction_reason_after_doctor_corrects(self):
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        self.client.force_authenticate(self.doctor)
+        self.client.put(f"/api/invoices/{invoice.id}", {"notes": "تصحيح"}, format="json")
+
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_correction_reason", "reason": "خطأ مطبعي بسعر الخدمة"},
             format="json",
         )
         self.assertEqual(r.status_code, 200, r.content)
         invoice.refresh_from_db()
-        self.assertEqual(invoice.last_correction_reason, "خطأ مطبعي")
+        self.assertEqual(invoice.last_correction_reason, "خطأ مطبعي بسعر الخدمة")
+        self.assertEqual(invoice.correction_reason_recorded_by, self.secretary)
+        self.assertFalse(InvoiceSerializer(invoice).data["correction_reason_pending"])
 
-    def test_doctor_correction_requires_reason(self):
+    def test_doctor_cannot_record_correction_reason(self):
         invoice = self._lock_invoice(self._create_invoice_as_secretary())
         self.client.force_authenticate(self.doctor)
-        r = self.client.put(f"/api/invoices/{invoice.id}", {"notes": "x"}, format="json")
+        self.client.put(f"/api/invoices/{invoice.id}", {"notes": "تصحيح"}, format="json")
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_correction_reason", "reason": "خطأ"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 403)
+
+    def test_record_correction_reason_requires_pending_correction(self):
+        # No correction has ever happened on this invoice -- nothing to document.
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_correction_reason", "reason": "خطأ"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+
+    def test_record_correction_reason_requires_nonempty_reason(self):
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        self.client.force_authenticate(self.doctor)
+        self.client.put(f"/api/invoices/{invoice.id}", {"notes": "تصحيح"}, format="json")
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_correction_reason", "reason": "  "},
+            format="json",
+        )
         self.assertEqual(r.status_code, 400)
 
     def test_cancel_still_doctor_only(self):

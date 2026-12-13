@@ -2134,20 +2134,23 @@ def _check_invoice_editable(request, invoice, allowed_roles=("secretary",)):
     changes require `allowed_roles=("doctor",)` from the caller (see
     InvoiceDetailView.put and _authoritative_unit_price). The one exception
     to all of this: a locked (fully paid) invoice can only be touched by a
-    doctor, and only with a documented reason, which is logged and stored
-    on the invoice — nobody else can edit a locked invoice at all."""
+    doctor — nobody else can edit a locked invoice at all. The doctor is NOT
+    asked for a reason here: documenting *why* is the secretary's job, done
+    afterward via InvoiceActionView's "record_correction_reason" action (see
+    that action, and Invoice.last_correction_reason/last_correction_by)."""
     if invoice.payment_status in (Invoice.CANCELLED, Invoice.REFUNDED):
         raise PermissionDenied("لا يمكن تعديل فاتورة ملغاة أو مستردة")
     if invoice.is_locked:
         if request.user.role != "doctor":
             raise PermissionDenied("الفاتورة مقفلة بعد الدفع — التصحيح متاح للطبيب فقط")
-        reason = (request.data.get("correction_reason") or "").strip()
-        if not reason:
-            raise ValidationError({"correction_reason": "التعديل على فاتورة مقفلة يتطلب توثيق سبب التصحيح"})
-        invoice.last_correction_reason = reason
+        # A fresh correction supersedes any reason recorded for a previous
+        # one — it goes back to "pending" until the secretary documents
+        # this one too.
+        invoice.last_correction_reason = ""
         invoice.last_correction_by = request.user
-        invoice.save(update_fields=["last_correction_reason", "last_correction_by"])
-        log_action(request.user, "invoice_corrected", invoice=invoice, detail=reason)
+        invoice.correction_reason_recorded_by = None
+        invoice.save(update_fields=["last_correction_reason", "last_correction_by", "correction_reason_recorded_by"])
+        log_action(request.user, "invoice_corrected", invoice=invoice)
     elif request.user.role not in allowed_roles:
         if allowed_roles == ("doctor",):
             raise PermissionDenied("تعديل السعر أو الخصم متاح للطبيب فقط")
@@ -2426,6 +2429,19 @@ class InvoiceActionView(APIView):
             invoice.whatsapp_sent_at = timezone.now()
             invoice.save(update_fields=["whatsapp_sent_at"])
             log_action(request.user, "invoice_sent_whatsapp", invoice=invoice, detail=f"إلى {phone}")
+
+        elif action == "record_correction_reason":
+            if request.user.role != "secretary":
+                raise PermissionDenied("توثيق سبب التصحيح متاح للسكرتيرة فقط")
+            if invoice.last_correction_by_id is None:
+                raise ValidationError({"action": "لا يوجد تصحيح على هذه الفاتورة بانتظار توثيق السبب"})
+            reason = (request.data.get("reason") or "").strip()
+            if not reason:
+                raise ValidationError({"reason": "توثيق سبب التصحيح يتطلب كتابة السبب"})
+            invoice.last_correction_reason = reason
+            invoice.correction_reason_recorded_by = request.user
+            invoice.save(update_fields=["last_correction_reason", "correction_reason_recorded_by"])
+            log_action(request.user, "invoice_correction_reason_recorded", invoice=invoice, detail=reason)
 
         else:
             raise ValidationError({"action": "إجراء غير معروف"})

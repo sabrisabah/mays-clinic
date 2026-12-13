@@ -744,6 +744,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source="created_by.full_name", read_only=True, default="")
     discount_entered_by_name = serializers.CharField(source="discount_entered_by.full_name", read_only=True, default="")
     discount_approved_by_name = serializers.CharField(source="discount_approved_by.full_name", read_only=True, default="")
+    last_correction_by_name = serializers.CharField(source="last_correction_by.full_name", read_only=True, default="")
+    correction_reason_recorded_by_name = serializers.CharField(source="correction_reason_recorded_by.full_name", read_only=True, default="")
+    correction_reason_pending = serializers.SerializerMethodField()
 
     subtotal = serializers.SerializerMethodField()
     discount_amount = serializers.SerializerMethodField()
@@ -761,7 +764,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "discount_approved_by", "discount_approved_by_name", "discount_amount",
             "payment_method", "amount_paid", "payment_status", "cancel_refund_reason",
             "total_due", "remaining_due",
-            "is_locked", "last_correction_reason", "notes",
+            "is_locked", "last_correction_reason", "last_correction_by_name",
+            "correction_reason_recorded_by_name", "correction_reason_pending", "notes",
             "created_by", "created_by_name", "created_at", "updated_at",
             "whatsapp_sent_at",
         ]
@@ -770,9 +774,13 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "subtotal", "discount_entered_by", "discount_entered_by_name",
             "discount_approved_by_name", "discount_amount", "whatsapp_sent_at",
             "payment_status", "cancel_refund_reason", "total_due", "remaining_due",
-            "is_locked", "last_correction_reason", "created_by", "created_by_name",
-            "created_at", "updated_at",
+            "is_locked", "last_correction_reason", "last_correction_by_name",
+            "correction_reason_recorded_by_name", "correction_reason_pending",
+            "created_by", "created_by_name", "created_at", "updated_at",
         ]
+
+    def get_correction_reason_pending(self, obj):
+        return obj.last_correction_by_id is not None and not obj.last_correction_reason
 
     def get_subtotal(self, obj):
         return sum(item.line_total() for item in obj.items.all())

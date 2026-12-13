@@ -888,6 +888,11 @@ class Invoice(models.Model):
     is_locked = models.BooleanField(default=False, help_text="يُقفل تلقائياً عند تسجيل الدفع الكامل")
     last_correction_reason = models.TextField(blank=True, default="")
     last_correction_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="invoice_corrections")
+    # The doctor corrects a locked invoice immediately, without being asked
+    # for a reason in the moment (clinic workflow: documenting *why* is the
+    # secretary's job, done afterward). A correction is "pending" a reason
+    # whenever last_correction_by is set but last_correction_reason is empty.
+    correction_reason_recorded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="invoice_correction_reasons_recorded")
 
     notes = models.TextField(blank=True, default="")
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="invoices_created")

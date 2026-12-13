@@ -37,6 +37,10 @@
         <span id="invWhatsAppSentAt"></span>
       </p>
       <div id="invCorrectionNote" style="display:none; margin-top:8px;" class="msg error"></div>
+      <div id="invCorrectionReasonForm" style="display:none; margin-top:8px; gap:8px; align-items:center;">
+        <input type="text" id="correctionReasonInput" placeholder="سبب التصحيح..." style="flex:1; min-width:220px;">
+        <button type="button" class="btn secondary" id="saveCorrectionReasonBtn">حفظ السبب</button>
+      </div>
     </div>
 
     <div id="msg"></div>
@@ -208,15 +212,14 @@ function canEditDiscount() {
   return role === "doctor";
 }
 
-// A locked (fully paid) invoice can only be touched by a doctor, and only
-// with a documented correction reason — this mirrors the server-side gate,
-// prompting for the reason up front instead of failing then retrying.
+// A locked (fully paid) invoice can only be touched by a doctor (server-
+// side gate in _check_invoice_editable). She is NOT asked for a reason in
+// the moment — documenting *why* is the secretary's job, done afterward via
+// the "حفظ السبب" box rendered below the correction banner (see
+// saveCorrectionReasonBtn's handler and the "record_correction_reason"
+// action). This function is now a passthrough, kept so every existing call
+// site doesn't need to change.
 function withCorrectionReason(payload) {
-  if (currentInvoice && currentInvoice.is_locked) {
-    const reason = prompt("الفاتورة مقفلة بعد الدفع الكامل — أدخل سبب التصحيح للمتابعة:", "");
-    if (!reason || !reason.trim()) return null;
-    return Object.assign({}, payload, { correction_reason: reason.trim() });
-  }
   return payload;
 }
 
@@ -256,11 +259,19 @@ function renderInvoice() {
   document.getElementById("invWhatsAppSentAt").textContent = inv.whatsapp_sent_at ? ` — آخر إرسال واتساب: ${fmtDate(inv.whatsapp_sent_at)}` : "";
 
   const correctionNote = document.getElementById("invCorrectionNote");
-  if (inv.last_correction_reason) {
+  const correctionForm = document.getElementById("invCorrectionReasonForm");
+  if (inv.correction_reason_pending) {
     correctionNote.style.display = "";
-    correctionNote.textContent = `⚠️ آخر تصحيح على فاتورة مقفلة: ${inv.last_correction_reason}`;
+    correctionNote.textContent = `⚠️ تم تصحيح هذه الفاتورة (${escapeHtml(inv.last_correction_by_name || "طبيب")}) — بانتظار توثيق السبب من السكرتيرة`;
+    correctionForm.style.display = role === "secretary" ? "flex" : "none";
+  } else if (inv.last_correction_reason) {
+    correctionNote.style.display = "";
+    correctionForm.style.display = "none";
+    const recordedBy = inv.correction_reason_recorded_by_name ? ` (وثّقته: ${escapeHtml(inv.correction_reason_recorded_by_name)})` : "";
+    correctionNote.textContent = `⚠️ آخر تصحيح على فاتورة مقفلة: ${inv.last_correction_reason}${recordedBy}`;
   } else {
     correctionNote.style.display = "none";
+    correctionForm.style.display = "none";
   }
 
   renderItems();
@@ -606,6 +617,30 @@ document.getElementById("sendWhatsAppBtn").addEventListener("click", async () =>
   } finally {
     btn.disabled = false;
     btn.textContent = originalText;
+  }
+});
+
+document.getElementById("saveCorrectionReasonBtn").addEventListener("click", async () => {
+  const input = document.getElementById("correctionReasonInput");
+  const reason = input.value.trim();
+  if (!reason) {
+    showMsg(msgEl, "اكتب سبب التصحيح أولاً", "error");
+    return;
+  }
+  const btn = document.getElementById("saveCorrectionReasonBtn");
+  btn.disabled = true;
+  try {
+    currentInvoice = await apiFetch(`/api/invoices/${invoiceId}/action`, {
+      method: "POST",
+      body: JSON.stringify({ action: "record_correction_reason", reason }),
+    });
+    input.value = "";
+    renderInvoice();
+    showMsg(msgEl, "تم حفظ سبب التصحيح ✅", "success");
+  } catch (err) {
+    showMsg(msgEl, err.message, "error");
+  } finally {
+    btn.disabled = false;
   }
 });
 
