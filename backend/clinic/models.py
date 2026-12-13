@@ -838,16 +838,26 @@ class Invoice(models.Model):
         (UNPAID, "غير مدفوعة"), (PARTIAL, "مدفوعة جزئيا"), (PAID, "مدفوعة"),
         (CANCELLED, "ملغاة"), (REFUNDED, "مستردة"),
     ]
-    PAYMENT_METHOD_CHOICES = [("نقدا", "نقدا (Cash)"), ("Master Qi Card", "Master Qi Card")]
+    PAYMENT_METHOD_CHOICES = [
+        ("نقدا", "نقدا (Cash)"), ("ماستر كارد", "ماستر كارد (MasterCard)"), ("Qi Card", "Qi Card"),
+        # Legacy value from before the 3-way split — kept only so invoices
+        # recorded under it still save/display correctly; not offered as a
+        # choice for new payments (see frontend select options).
+        ("Master Qi Card", "Master Qi Card (قديم)"),
+    ]
     DISCOUNT_REASON_CHOICES = [
         ("الأصدقاء", "الأصدقاء"), ("الأقارب", "الأقارب"), ("الطلبة", "الطلبة"),
         ("ذوو الإعاقة", "ذوو الإعاقة"), ("سبب مخصص", "سبب مخصص"),
     ]
+    PERCENTAGE, FIXED = "percentage", "fixed"
+    DISCOUNT_TYPE_CHOICES = [(PERCENTAGE, "نسبة مئوية"), (FIXED, "مبلغ ثابت")]
 
     invoice_number = models.PositiveIntegerField(unique=True, editable=False)
     patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="invoices")
 
+    discount_type = models.CharField(max_length=10, choices=DISCOUNT_TYPE_CHOICES, default=PERCENTAGE)
     discount_pct = models.FloatField(default=0)
+    discount_fixed_amount = models.PositiveIntegerField(default=0, help_text="يُستخدم فقط إذا كان discount_type = fixed")
     discount_reason_key = models.CharField(max_length=20, choices=DISCOUNT_REASON_CHOICES, blank=True, default="")
     discount_reason_custom = models.CharField(max_length=200, blank=True, default="")
     discount_entered_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="discounts_entered")
@@ -870,6 +880,16 @@ class Invoice(models.Model):
     class Meta:
         ordering = ["-created_at"]
 
+    def compute_discount(self, subtotal):
+        """The one place that turns discount_type + its value into an IQD
+        amount — every view/report/export calls this instead of
+        re-deriving it, so a percentage vs. fixed-amount discount is never
+        computed two different ways. Fixed amounts are capped to the
+        subtotal so a total_due can never go negative."""
+        if self.discount_type == self.FIXED:
+            return min(self.discount_fixed_amount or 0, subtotal)
+        return round(subtotal * (self.discount_pct or 0) / 100)
+
     def __str__(self):
         return f"فاتورة #{self.invoice_number} - {self.patient.user.full_name}"
 
@@ -886,6 +906,10 @@ class InvoiceItem(models.Model):
     unit_price = models.PositiveIntegerField(default=0)
     quantity = models.PositiveIntegerField(default=1)
     is_free_followup = models.BooleanField(default=False)
+    is_bundled = models.BooleanField(
+        default=False,
+        help_text="تمت إضافته تلقائياً كجزء من بند آخر (مثل النظام الغذائي مع الكشفية) — لا يُحذف بشكل منفرد",
+    )
     order = models.PositiveIntegerField(default=0)
 
     class Meta:

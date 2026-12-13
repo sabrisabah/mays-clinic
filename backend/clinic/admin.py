@@ -395,7 +395,7 @@ class InvoiceItemInline(admin.TabularInline):
 @admin.register(Invoice)
 class InvoiceAdmin(admin.ModelAdmin):
     inlines = [InvoiceItemInline]
-    list_display = ["invoice_number", "patient", "payment_status", "payment_method", "discount_pct", "is_locked", "created_by", "created_at"]
+    list_display = ["invoice_number", "patient", "payment_status", "payment_method", "discount_type", "discount_pct", "discount_fixed_amount", "is_locked", "created_by", "created_at"]
     list_filter = ["payment_status", "payment_method", "is_locked"]
     search_fields = ["invoice_number", "patient__file_number", "patient__user__full_name"]
     date_hierarchy = "created_at"

@@ -78,7 +78,15 @@
     <div class="card">
       <h3>🔹 الخصم</h3>
       <div class="grid">
-        <div class="field"><label>نسبة الخصم %</label><input type="number" id="disc_pct" min="0" max="100"></div>
+        <div class="field">
+          <label>نوع الخصم</label>
+          <select id="disc_type">
+            <option value="percentage">نسبة مئوية</option>
+            <option value="fixed">مبلغ ثابت (د.ع)</option>
+          </select>
+        </div>
+        <div class="field" id="disc_pct_field"><label>نسبة الخصم %</label><input type="number" id="disc_pct" min="0" max="100"></div>
+        <div class="field" id="disc_fixed_field" style="display:none;"><label>مبلغ الخصم (د.ع)</label><input type="number" id="disc_fixed_amount" min="0"></div>
         <div class="field">
           <label>سبب الخصم</label>
           <select id="disc_reason">
@@ -119,7 +127,9 @@
           <select id="pay_method">
             <option value="">-- اختر --</option>
             <option value="نقدا">نقدا (Cash)</option>
-            <option value="Master Qi Card">Master Qi Card</option>
+            <option value="ماستر كارد">ماستر كارد (MasterCard)</option>
+            <option value="Qi Card">Qi Card</option>
+            <option value="Master Qi Card" id="legacyPaymentMethodOpt" style="display:none;">Master Qi Card (قديم)</option>
           </select>
         </div>
         <div class="field"><label>المبلغ المستلم (د.ع)</label><input type="number" id="pay_amount" min="0"></div>
@@ -239,7 +249,11 @@ function renderInvoice() {
 
   renderItems();
 
+  document.getElementById("disc_type").value = inv.discount_type || "percentage";
   document.getElementById("disc_pct").value = inv.discount_pct || "";
+  document.getElementById("disc_fixed_amount").value = inv.discount_fixed_amount || "";
+  document.getElementById("disc_pct_field").style.display = (inv.discount_type === "fixed") ? "none" : "";
+  document.getElementById("disc_fixed_field").style.display = (inv.discount_type === "fixed") ? "" : "none";
   document.getElementById("disc_reason").value = inv.discount_reason_key || "";
   document.getElementById("disc_custom_field").style.display = inv.discount_reason_key === "سبب مخصص" ? "" : "none";
   document.getElementById("disc_custom").value = inv.discount_reason_custom || "";
@@ -250,6 +264,10 @@ function renderInvoice() {
   document.getElementById("sumTotalDue").textContent = money(inv.total_due);
   document.getElementById("sumRemaining").textContent = money(inv.remaining_due);
 
+  // The legacy "Master Qi Card" option is hidden from new payments but
+  // still needs to be selectable/visible so an old invoice recorded under
+  // it displays its real payment method instead of a blank dropdown.
+  document.getElementById("legacyPaymentMethodOpt").style.display = inv.payment_method === "Master Qi Card" ? "" : "none";
   document.getElementById("pay_method").value = inv.payment_method || "";
   document.getElementById("pay_amount").value = inv.remaining_due > 0 ? inv.remaining_due : "";
 
@@ -268,7 +286,9 @@ function renderInvoice() {
   document.getElementById("addItemBtn").style.display = canEdit ? "" : "none";
   document.getElementById("addFreeFollowupBtn").style.display = canEdit ? "" : "none";
 
+  document.getElementById("disc_type").disabled = !canEdit;
   document.getElementById("disc_pct").disabled = !canEdit;
+  document.getElementById("disc_fixed_amount").disabled = !canEdit;
   document.getElementById("disc_reason").disabled = !canEdit;
   document.getElementById("disc_custom").disabled = !canEdit;
   document.getElementById("disc_approved_by").disabled = !canEdit;
@@ -296,11 +316,11 @@ function renderItems() {
       <tbody>
         ${items.map((it) => `
           <tr>
-            <td>${escapeHtml(it.item_name)}${it.is_free_followup ? ` <span class="badge green">مجانية</span>` : ""}</td>
+            <td>${escapeHtml(it.item_name)}${it.is_free_followup ? ` <span class="badge green">مجانية</span>` : ""}${it.is_bundled ? ` <span class="badge" title="يُضاف تلقائياً مع الكشفية">ضمن البكج</span>` : ""}</td>
             <td>${it.quantity}</td>
             <td>${money(it.unit_price)}</td>
             <td>${money(it.line_total)}</td>
-            <td>${(canEdit && !it.is_free_followup) ? `<button type="button" class="btn small danger" onclick="deleteItem(${it.id})">حذف</button>` : ""}</td>
+            <td>${(canEdit && !it.is_free_followup && !it.is_bundled) ? `<button type="button" class="btn small danger" onclick="deleteItem(${it.id})">حذف</button>` : ""}</td>
           </tr>`).join("")}
       </tbody>
     </table>`;
@@ -413,11 +433,20 @@ document.getElementById("disc_reason").addEventListener("change", (e) => {
   document.getElementById("disc_custom_field").style.display = e.target.value === "سبب مخصص" ? "" : "none";
 });
 
+document.getElementById("disc_type").addEventListener("change", (e) => {
+  const isFixed = e.target.value === "fixed";
+  document.getElementById("disc_pct_field").style.display = isFixed ? "none" : "";
+  document.getElementById("disc_fixed_field").style.display = isFixed ? "" : "none";
+});
+
 document.getElementById("discSaveBtn").addEventListener("click", async () => {
   hideMsg(msgEl);
   try {
+    const discountType = document.getElementById("disc_type").value;
     const basePayload = {
-      discount_pct: parseFloat(document.getElementById("disc_pct").value) || 0,
+      discount_type: discountType,
+      discount_pct: discountType === "fixed" ? 0 : (parseFloat(document.getElementById("disc_pct").value) || 0),
+      discount_fixed_amount: discountType === "fixed" ? (parseInt(document.getElementById("disc_fixed_amount").value) || 0) : 0,
       discount_reason_key: document.getElementById("disc_reason").value,
       discount_reason_custom: document.getElementById("disc_custom").value.trim(),
       discount_approved_by: document.getElementById("disc_approved_by").value || null,
@@ -503,7 +532,7 @@ function printReceipt() {
         <tbody>${rows}</tbody>
       </table>
       <p>المجموع قبل الخصم: ${money(inv.subtotal)}</p>
-      ${inv.discount_pct ? `<p>الخصم (${inv.discount_pct}%): -${money(inv.discount_amount)}</p>` : ""}
+      ${inv.discount_amount ? `<p>الخصم (${inv.discount_type === "fixed" ? "مبلغ ثابت" : inv.discount_pct + "%"}): -${money(inv.discount_amount)}</p>` : ""}
       <p><b>المبلغ المستحق: ${money(inv.total_due)}</b></p>
       <p>طريقة الدفع: ${escapeHtml(inv.payment_method || "-")} — حالة الدفع: ${escapeHtml(inv.payment_status)}</p>
       <p>الموظف: ${escapeHtml(inv.created_by_name || "-")}</p>

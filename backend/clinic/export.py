@@ -269,14 +269,15 @@ def build_patient_workbook(patient):
 
     # ---- 14. الفواتير ----
     ws = _new_sheet(wb, "الفواتير", [
-        "رقم الفاتورة", "التاريخ", "نسبة الخصم %", "سبب الخصم", "طريقة الدفع",
+        "رقم الفاتورة", "التاريخ", "الخصم", "سبب الخصم", "طريقة الدفع",
         "المبلغ المدفوع", "حالة الدفع", "ملاحظات", "أُنشئت بواسطة",
     ])
     invoices = list(patient.invoices.select_related("created_by").prefetch_related("items"))
     for inv in invoices:
         discount_reason = inv.discount_reason_custom or (inv.get_discount_reason_key_display() if inv.discount_reason_key else "")
+        discount_label = (f"{inv.discount_fixed_amount} د.ع" if inv.discount_type == "fixed" else f"{inv.discount_pct}%")
         ws.append([
-            inv.invoice_number, _fmt_dt(inv.created_at), inv.discount_pct, discount_reason,
+            inv.invoice_number, _fmt_dt(inv.created_at), discount_label, discount_reason,
             inv.payment_method, inv.amount_paid, inv.payment_status, inv.notes, _who(inv.created_by),
         ])
     _autosize(ws)
@@ -301,7 +302,7 @@ def build_invoice_workbook(invoice):
         invoice.get_discount_reason_key_display() if invoice.discount_reason_key else ""
     )
     subtotal = sum(it.line_total() for it in invoice.items.all())
-    discount_amount = round(subtotal * (invoice.discount_pct or 0) / 100)
+    discount_amount = invoice.compute_discount(subtotal)
 
     ws = _new_sheet(wb, "الفاتورة", ["الحقل", "القيمة"], first=True)
     for row in [
@@ -310,7 +311,8 @@ def build_invoice_workbook(invoice):
         ("رقم الملف", invoice.patient.file_number),
         ("التاريخ", _fmt_dt(invoice.created_at)),
         ("المجموع الفرعي", subtotal),
-        ("نسبة الخصم %", invoice.discount_pct),
+        ("نوع الخصم", invoice.get_discount_type_display()),
+        ("قيمة الخصم المُدخلة", invoice.discount_fixed_amount if invoice.discount_type == "fixed" else f"{invoice.discount_pct}%"),
         ("سبب الخصم", discount_reason),
         ("قيمة الخصم", discount_amount),
         ("الإجمالي المستحق", subtotal - discount_amount),
@@ -552,14 +554,15 @@ def build_all_patients_workbook(patients):
 
     # ---- 14. الفواتير ----
     ws = _new_sheet(wb, "الفواتير", [
-        "رقم الملف", "الاسم", "رقم الفاتورة", "التاريخ", "نسبة الخصم %", "سبب الخصم",
+        "رقم الملف", "الاسم", "رقم الفاتورة", "التاريخ", "الخصم", "سبب الخصم",
         "طريقة الدفع", "المبلغ المدفوع", "حالة الدفع", "ملاحظات", "أُنشئت بواسطة",
     ])
     for p in patients:
         for inv in p.invoices.all():
             discount_reason = inv.discount_reason_custom or (inv.get_discount_reason_key_display() if inv.discount_reason_key else "")
+            discount_label = (f"{inv.discount_fixed_amount} د.ع" if inv.discount_type == "fixed" else f"{inv.discount_pct}%")
             ws.append(pid(p) + [
-                inv.invoice_number, _fmt_dt(inv.created_at), inv.discount_pct, discount_reason,
+                inv.invoice_number, _fmt_dt(inv.created_at), discount_label, discount_reason,
                 inv.payment_method, inv.amount_paid, inv.payment_status, inv.notes, _who(inv.created_by),
             ])
     _autosize(ws)

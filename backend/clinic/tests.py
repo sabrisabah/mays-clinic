@@ -209,3 +209,152 @@ class InvoicePermissionTests(TestCase):
         self.client.force_authenticate(self.doctor)
         r = self.client.get(f"/api/invoices/{invoice.id}/export")
         self.assertEqual(r.status_code, 403)
+
+
+class InvoiceDiscountTests(TestCase):
+    """Percentage vs. fixed-amount discount, and that switching type clears
+    the other value instead of silently combining them."""
+
+    def setUp(self):
+        self.doctor = User.objects.create_user("doc3@test.local", "x", full_name="Doc", role="doctor")
+        self.secretary = User.objects.create_user("sec3@test.local", "x", full_name="Sec", role="secretary")
+        pu = User.objects.create_user("p3@test.local", "x", full_name="Pat", role="patient")
+        self.patient = Patient.objects.create(user=pu, file_number="T-3")
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.invoice = Invoice.objects.get(id=r.data["id"])
+        self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "كشفية", "unit_price": 100000, "quantity": 1},
+            format="json",
+        )
+
+    def test_fixed_amount_discount(self):
+        r = self.client.put(
+            f"/api/invoices/{self.invoice.id}",
+            {
+                "discount_type": "fixed", "discount_fixed_amount": 15000,
+                "discount_reason_key": "الأصدقاء", "discount_approved_by": self.doctor.id,
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["discount_amount"], 15000)
+        self.assertEqual(r.data["total_due"], 85000)
+
+    def test_fixed_amount_capped_at_subtotal(self):
+        r = self.client.put(
+            f"/api/invoices/{self.invoice.id}",
+            {
+                "discount_type": "fixed", "discount_fixed_amount": 999999,
+                "discount_reason_key": "الأصدقاء", "discount_approved_by": self.doctor.id,
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["discount_amount"], 100000)
+        self.assertEqual(r.data["total_due"], 0)
+
+    def test_switching_to_fixed_clears_percentage(self):
+        self.client.put(
+            f"/api/invoices/{self.invoice.id}",
+            {
+                "discount_type": "percentage", "discount_pct": 20,
+                "discount_reason_key": "الأصدقاء", "discount_approved_by": self.doctor.id,
+            },
+            format="json",
+        )
+        r = self.client.put(
+            f"/api/invoices/{self.invoice.id}",
+            {
+                "discount_type": "fixed", "discount_fixed_amount": 5000,
+                "discount_reason_key": "الأصدقاء", "discount_approved_by": self.doctor.id,
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.discount_pct, 0)
+        self.assertEqual(self.invoice.discount_fixed_amount, 5000)
+
+    def test_fixed_discount_still_requires_reason(self):
+        r = self.client.put(
+            f"/api/invoices/{self.invoice.id}",
+            {"discount_type": "fixed", "discount_fixed_amount": 5000},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+
+
+class InvoiceDietPlanBundleTests(TestCase):
+    """Adding the consultation ("كشفية الطبيب") to an invoice must
+    automatically and mandatorily bill the diet plan alongside it."""
+
+    def setUp(self):
+        self.secretary = User.objects.create_user("sec4@test.local", "x", full_name="Sec", role="secretary")
+        pu = User.objects.create_user("p4@test.local", "x", full_name="Pat", role="patient")
+        self.patient = Patient.objects.create(user=pu, file_number="T-4")
+        Service.objects.get_or_create(name="كشفية الطبيب", defaults={"category": "كشفية ومتابعة", "price": 25000})
+        Service.objects.get_or_create(name="إعداد النظام الغذائي", defaults={"category": "أنظمة غذائية", "price": 25000})
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.invoice = Invoice.objects.get(id=r.data["id"])
+
+    def test_consultation_auto_bundles_diet_plan(self):
+        r = self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        items = list(self.invoice.items.all())
+        self.assertEqual(len(items), 2)
+        bundled = [i for i in items if i.is_bundled]
+        self.assertEqual(len(bundled), 1)
+        self.assertEqual(bundled[0].item_name, "إعداد النظام الغذائي")
+        self.assertEqual(bundled[0].unit_price, 25000)
+
+    def test_bundle_not_duplicated_on_second_consultation_item(self):
+        self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            format="json",
+        )
+        self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            format="json",
+        )
+        bundled = self.invoice.items.filter(is_bundled=True)
+        self.assertEqual(bundled.count(), 1)
+
+    def test_bundled_item_cannot_be_deleted_directly(self):
+        self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            format="json",
+        )
+        bundled_item = self.invoice.items.get(is_bundled=True)
+        r = self.client.delete(f"/api/invoices/{self.invoice.id}/items/{bundled_item.id}")
+        self.assertEqual(r.status_code, 403)
+
+    def test_deleting_consultation_removes_its_bundle(self):
+        r = self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            format="json",
+        )
+        consultation_item_id = r.data["id"]
+        r = self.client.delete(f"/api/invoices/{self.invoice.id}/items/{consultation_item_id}")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.invoice.items.count(), 0)
+
+    def test_unrelated_item_does_not_trigger_bundle(self):
+        self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "فحص جهاز InBody", "unit_price": 15000, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(self.invoice.items.count(), 1)

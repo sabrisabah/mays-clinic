@@ -1962,6 +1962,27 @@ class PrescriptionItemDetailView(APIView):
 # dashboard. Patients have no access to this module at all.
 
 CONSULTATION_SERVICE_NAME = "كشفية الطبيب"
+# Mandatory bundle: every time the consultation is billed, the diet plan is
+# billed alongside it automatically (clinic policy — not optional at the
+# secretary's discretion). Triggers once per invoice; the secretary can
+# still add a second, independent diet-plan item later (e.g. a renewal),
+# which is NOT marked is_bundled and behaves like any normal line.
+DIET_PLAN_SERVICE_NAME = "إعداد النظام الغذائي"
+
+
+def _bundle_diet_plan_with_consultation(invoice):
+    """Called right after a consultation item is added. Adds the diet-plan
+    item too, unless an auto-bundled one is already on this invoice."""
+    already_bundled = invoice.items.filter(is_bundled=True, item_name=DIET_PLAN_SERVICE_NAME).exists()
+    if already_bundled:
+        return
+    diet_service = Service.objects.filter(name=DIET_PLAN_SERVICE_NAME).first()
+    price = diet_service.price if diet_service else 0
+    order = invoice.items.count()
+    InvoiceItem.objects.create(
+        invoice=invoice, service=diet_service, item_name=DIET_PLAN_SERVICE_NAME,
+        unit_price=price, quantity=1, is_bundled=True, order=order,
+    )
 
 
 class DoctorListView(APIView):
@@ -2145,8 +2166,14 @@ class InvoiceDetailView(APIView):
         data = dict(request.data)
         data.pop("correction_reason", None)
         # A discount applied by a secretary must name a doctor as approver;
-        # a doctor applying their own discount is auto-approved.
-        if "discount_pct" in data and float(data.get("discount_pct") or 0) > 0:
+        # a doctor applying their own discount is auto-approved. Works the
+        # same for either discount_type (percentage or fixed amount).
+        discount_type = data.get("discount_type", invoice.discount_type)
+        is_discounting = (
+            float(data.get("discount_fixed_amount") or 0) > 0 if discount_type == Invoice.FIXED
+            else float(data.get("discount_pct") or 0) > 0
+        )
+        if is_discounting:
             if request.user.role == "doctor" and not data.get("discount_approved_by"):
                 data["discount_approved_by"] = request.user.id
             subtotal = sum(item.line_total() for item in invoice.items.all())
@@ -2156,7 +2183,7 @@ class InvoiceDetailView(APIView):
         serializer = sz.InvoiceSerializer(invoice, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         extra = {}
-        if "discount_pct" in serializer.validated_data and float(serializer.validated_data["discount_pct"] or 0) > 0:
+        if is_discounting:
             extra["discount_entered_by"] = request.user
         invoice = serializer.save(**extra)
         return Response(sz.InvoiceSerializer(invoice).data)
@@ -2172,6 +2199,8 @@ class InvoiceItemListCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         order = invoice.items.count()
         item = serializer.save(invoice=invoice, order=order)
+        if item.item_name == CONSULTATION_SERVICE_NAME:
+            _bundle_diet_plan_with_consultation(invoice)
         return Response(sz.InvoiceItemSerializer(item).data, status=status.HTTP_201_CREATED)
 
 
@@ -2199,7 +2228,13 @@ class InvoiceItemDetailView(APIView):
         item = self._get_item(invoice, item_id)
         if item.is_free_followup:
             raise PermissionDenied("لا يمكن حذف بند المتابعة المجانية بشكل منفرد")
+        if item.is_bundled:
+            raise PermissionDenied("هذا البند جزء من بكج تلقائي — لحذفه احذف البند الأساسي (الكشفية)")
         item.delete()
+        # Removing the consultation takes its mandatory, auto-added diet-plan
+        # bundle item down with it (but leaves any manually-added diet-plan item).
+        if item.item_name == CONSULTATION_SERVICE_NAME:
+            invoice.items.filter(is_bundled=True, item_name=DIET_PLAN_SERVICE_NAME).delete()
         return Response({"ok": True})
 
 
@@ -2220,7 +2255,7 @@ class InvoiceActionView(APIView):
             except (TypeError, ValueError):
                 raise ValidationError({"amount_paid": "قيمة غير صالحة"})
             subtotal = sum(item.line_total() for item in invoice.items.all())
-            discount_amount = round(subtotal * (invoice.discount_pct or 0) / 100)
+            discount_amount = invoice.compute_discount(subtotal)
             total_due = subtotal - discount_amount
 
             invoice.payment_method = payment_method
@@ -2382,8 +2417,8 @@ class RevenueReportView(APIView):
             if inv.payment_method:
                 by_payment_method[inv.payment_method] = by_payment_method.get(inv.payment_method, 0) + inv.amount_paid
             subtotal = sum(item.line_total() for item in inv.items.all())
-            discount_amount = round(subtotal * (inv.discount_pct or 0) / 100)
-            if inv.discount_pct:
+            discount_amount = inv.compute_discount(subtotal)
+            if discount_amount:
                 discount_total_count += 1
                 discount_total_value += discount_amount
                 reason = inv.discount_reason_key or "-"

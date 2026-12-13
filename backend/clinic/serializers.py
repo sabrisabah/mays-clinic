@@ -713,9 +713,9 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
         model = InvoiceItem
         fields = [
             "id", "invoice", "service", "service_variant", "item_name",
-            "unit_price", "quantity", "line_total", "is_free_followup", "order",
+            "unit_price", "quantity", "line_total", "is_free_followup", "is_bundled", "order",
         ]
-        read_only_fields = ["id", "invoice", "is_free_followup"]
+        read_only_fields = ["id", "invoice", "is_free_followup", "is_bundled"]
 
     def get_line_total(self, obj):
         return obj.line_total()
@@ -746,7 +746,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
         fields = [
             "id", "invoice_number", "patient", "patient_name", "patient_file_number",
             "items", "subtotal",
-            "discount_pct", "discount_reason_key", "discount_reason_custom",
+            "discount_type", "discount_pct", "discount_fixed_amount",
+            "discount_reason_key", "discount_reason_custom",
             "discount_entered_by", "discount_entered_by_name",
             "discount_approved_by", "discount_approved_by_name", "discount_amount",
             "payment_method", "amount_paid", "payment_status", "cancel_refund_reason",
@@ -767,8 +768,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
         return sum(item.line_total() for item in obj.items.all())
 
     def get_discount_amount(self, obj):
-        subtotal = self.get_subtotal(obj)
-        return round(subtotal * (obj.discount_pct or 0) / 100)
+        return obj.compute_discount(self.get_subtotal(obj))
 
     def get_total_due(self, obj):
         return self.get_subtotal(obj) - self.get_discount_amount(obj)
@@ -782,8 +782,20 @@ class InvoiceSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        discount_type = attrs.get("discount_type", getattr(self.instance, "discount_type", Invoice.PERCENTAGE))
         discount_pct = attrs.get("discount_pct", getattr(self.instance, "discount_pct", 0))
-        if discount_pct:
+        discount_fixed_amount = attrs.get("discount_fixed_amount", getattr(self.instance, "discount_fixed_amount", 0))
+        has_discount = (discount_fixed_amount or 0) > 0 if discount_type == Invoice.FIXED else bool(discount_pct)
+
+        # Switching type clears the other value, so a leftover percentage
+        # from before a switch to "fixed" (or vice versa) is never silently
+        # re-applied once the invoice is edited again.
+        if discount_type == Invoice.FIXED:
+            attrs["discount_pct"] = 0
+        else:
+            attrs["discount_fixed_amount"] = 0
+
+        if has_discount:
             reason_key = attrs.get("discount_reason_key", getattr(self.instance, "discount_reason_key", ""))
             if not reason_key:
                 raise serializers.ValidationError({"discount_reason_key": "اختر سبب الخصم"})
