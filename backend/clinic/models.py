@@ -894,6 +894,8 @@ class Invoice(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    whatsapp_sent_at = models.DateTimeField(null=True, blank=True, help_text="آخر مرة أُرسلت فيها الفاتورة إلكترونياً عبر واتساب")
+
     class Meta:
         ordering = ["-created_at"]
 

@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
@@ -413,3 +414,55 @@ class ServiceOfferTests(TestCase):
         )
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(r.data["unit_price"], 100000)
+
+
+class InvoiceWhatsAppSendTests(TestCase):
+    """Sending an invoice summary to the patient over WhatsApp (secretary-
+    only), reusing reminders.services.whatsapp's existing bridge — no new
+    sending infrastructure of its own."""
+
+    def setUp(self):
+        self.secretary = User.objects.create_user("sec6@test.local", "x", full_name="Sec", role="secretary")
+        self.doctor = User.objects.create_user("doc6@test.local", "x", full_name="Doc", role="doctor")
+        pu = User.objects.create_user("p6@test.local", "x", full_name="Pat", role="patient", phone="07701234567")
+        self.patient = Patient.objects.create(user=pu, file_number="T-6")
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.invoice = Invoice.objects.get(id=r.data["id"])
+        self.client.post(
+            f"/api/invoices/{self.invoice.id}/items",
+            {"item_name": "كشفية", "unit_price": 25000, "quantity": 1},
+            format="json",
+        )
+
+    @patch("reminders.services.whatsapp.send_via_bridge")
+    def test_secretary_can_send_invoice(self, mock_send):
+        mock_send.return_value = {"success": True, "message_id": "abc123"}
+        r = self.client.post(f"/api/invoices/{self.invoice.id}/action", {"action": "send_whatsapp"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIsNotNone(r.data["whatsapp_sent_at"])
+        mock_send.assert_called_once()
+        sent_text = mock_send.call_args[0][1]
+        self.assertIn("كشفية", sent_text)
+        self.assertIn("25,000 د.ع", sent_text)
+
+    def test_doctor_cannot_send_invoice(self):
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post(f"/api/invoices/{self.invoice.id}/action", {"action": "send_whatsapp"}, format="json")
+        self.assertEqual(r.status_code, 403)
+
+    @patch("reminders.services.whatsapp.send_via_bridge")
+    def test_bridge_failure_surfaces_as_validation_error(self, mock_send):
+        from reminders.services.whatsapp import WhatsAppServiceError
+        mock_send.side_effect = WhatsAppServiceError("جلسة WhatsApp غير متصلة حالياً")
+        r = self.client.post(f"/api/invoices/{self.invoice.id}/action", {"action": "send_whatsapp"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.invoice.refresh_from_db()
+        self.assertIsNone(self.invoice.whatsapp_sent_at)
+
+    def test_missing_phone_is_rejected(self):
+        self.invoice.patient.user.phone = None
+        self.invoice.patient.user.save(update_fields=["phone"])
+        r = self.client.post(f"/api/invoices/{self.invoice.id}/action", {"action": "send_whatsapp"}, format="json")
+        self.assertEqual(r.status_code, 400)

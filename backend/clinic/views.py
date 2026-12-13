@@ -1970,6 +1970,41 @@ CONSULTATION_SERVICE_NAME = "كشفية الطبيب"
 DIET_PLAN_SERVICE_NAME = "إعداد النظام الغذائي"
 
 
+def _format_iqd(amount):
+    return f"{amount:,.0f} د.ع"
+
+
+def _build_invoice_whatsapp_text(invoice):
+    """Plain-text invoice summary sent to the patient over WhatsApp — same
+    figures as the printed receipt (see invoice.html::printReceipt), just
+    as a message instead of an HTML page."""
+    subtotal = sum(item.line_total() for item in invoice.items.all())
+    discount_amount = invoice.compute_discount(subtotal)
+    total_due = subtotal - discount_amount
+    remaining_due = total_due - (invoice.amount_paid or 0)
+
+    lines = [
+        "عيادة دكتورة ميس الربيعي",
+        f"إيصال فاتورة #{invoice.invoice_number}",
+        f"المريض: {invoice.patient.user.full_name}",
+        "",
+    ]
+    for item in invoice.items.all():
+        lines.append(f"- {item.item_name} × {item.quantity}: {_format_iqd(item.line_total())}")
+    lines.append("")
+    lines.append(f"المجموع قبل الخصم: {_format_iqd(subtotal)}")
+    if discount_amount:
+        discount_label = "مبلغ ثابت" if invoice.discount_type == Invoice.FIXED else f"{invoice.discount_pct}%"
+        lines.append(f"الخصم ({discount_label}): -{_format_iqd(discount_amount)}")
+    lines.append(f"المبلغ المستحق: {_format_iqd(total_due)}")
+    if invoice.amount_paid:
+        lines.append(f"المدفوع: {_format_iqd(invoice.amount_paid)}")
+    if remaining_due > 0:
+        lines.append(f"المتبقي: {_format_iqd(remaining_due)}")
+    lines.append(f"حالة الدفع: {invoice.payment_status}")
+    return "\n".join(lines)
+
+
 def _bundle_diet_plan_with_consultation(invoice):
     """Called right after a consultation item is added. Adds the diet-plan
     item too, unless an auto-bundled one is already on this invoice."""
@@ -2320,6 +2355,23 @@ class InvoiceActionView(APIView):
                 unit_price=0, quantity=1, is_free_followup=True, order=order,
             )
             log_action(request.user, "free_followup_added", invoice=invoice)
+
+        elif action == "send_whatsapp":
+            if request.user.role != "secretary":
+                raise PermissionDenied("إرسال الفاتورة عبر واتساب متاح للسكرتيرة فقط")
+            from reminders.services.whatsapp import WhatsAppServiceError, normalize_phone, send_via_bridge
+
+            phone = invoice.patient.user.phone
+            message_text = _build_invoice_whatsapp_text(invoice)
+            try:
+                to_phone = normalize_phone(phone)
+                send_via_bridge(to_phone, message_text)
+            except WhatsAppServiceError as e:
+                log_action(request.user, "invoice_whatsapp_failed", invoice=invoice, detail=e.user_message)
+                raise ValidationError({"action": e.user_message})
+            invoice.whatsapp_sent_at = timezone.now()
+            invoice.save(update_fields=["whatsapp_sent_at"])
+            log_action(request.user, "invoice_sent_whatsapp", invoice=invoice, detail=f"إلى {phone}")
 
         else:
             raise ValidationError({"action": "إجراء غير معروف"})

@@ -763,11 +763,12 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "total_due", "remaining_due",
             "is_locked", "last_correction_reason", "notes",
             "created_by", "created_by_name", "created_at", "updated_at",
+            "whatsapp_sent_at",
         ]
         read_only_fields = [
             "id", "invoice_number", "patient_name", "patient_file_number", "items",
             "subtotal", "discount_entered_by", "discount_entered_by_name",
-            "discount_approved_by_name", "discount_amount",
+            "discount_approved_by_name", "discount_amount", "whatsapp_sent_at",
             "payment_status", "cancel_refund_reason", "total_due", "remaining_due",
             "is_locked", "last_correction_reason", "created_by", "created_by_name",
             "created_at", "updated_at",

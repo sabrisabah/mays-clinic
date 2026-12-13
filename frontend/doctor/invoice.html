@@ -29,10 +29,12 @@
         <span id="secretaryInvoiceActions" style="display:none;">
           <button type="button" class="btn secondary" onclick="printReceipt()">طباعة الإيصال</button>
           <button type="button" class="btn secondary" id="exportInvoiceBtn">⬇️ تصدير إكسل</button>
+          <button type="button" class="btn secondary" id="sendWhatsAppBtn">📲 إرسال عبر واتساب</button>
         </span>
       </div>
       <p style="color:var(--muted); font-size:.85rem; margin:8px 0 0;">
         المريض: <b id="invPatientName">-</b> (<span id="invPatientFile">-</span>) — تاريخ الإنشاء: <span id="invCreatedAt">-</span>
+        <span id="invWhatsAppSentAt"></span>
       </p>
       <div id="invCorrectionNote" style="display:none; margin-top:8px;" class="msg error"></div>
     </div>
@@ -243,6 +245,7 @@ function renderInvoice() {
   document.getElementById("invPatientName").textContent = inv.patient_name;
   document.getElementById("invPatientFile").textContent = inv.patient_file_number;
   document.getElementById("invCreatedAt").textContent = fmtDate(inv.created_at);
+  document.getElementById("invWhatsAppSentAt").textContent = inv.whatsapp_sent_at ? ` — آخر إرسال واتساب: ${fmtDate(inv.whatsapp_sent_at)}` : "";
 
   const correctionNote = document.getElementById("invCorrectionNote");
   if (inv.last_correction_reason) {
@@ -554,6 +557,24 @@ document.getElementById("exportInvoiceBtn").addEventListener("click", async () =
   btn.textContent = "⏳ جاري التصدير...";
   try {
     await downloadAuthedFile(`/api/invoices/${invoiceId}/export`, `فاتورة_${currentInvoice.invoice_number}.xlsx`);
+  } catch (err) {
+    showMsg(msgEl, err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+});
+
+document.getElementById("sendWhatsAppBtn").addEventListener("click", async () => {
+  if (!confirm("إرسال تفاصيل هذه الفاتورة للمريض عبر واتساب؟")) return;
+  const btn = document.getElementById("sendWhatsAppBtn");
+  btn.disabled = true;
+  const originalText = btn.textContent;
+  btn.textContent = "⏳ جاري الإرسال...";
+  try {
+    currentInvoice = await apiFetch(`/api/invoices/${invoiceId}/action`, { method: "POST", body: JSON.stringify({ action: "send_whatsapp" }) });
+    renderInvoice();
+    showMsg(msgEl, "تم إرسال الفاتورة عبر واتساب ✅", "success");
   } catch (err) {
     showMsg(msgEl, err.message, "error");
   } finally {
