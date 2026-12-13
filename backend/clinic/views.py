@@ -2157,6 +2157,30 @@ def _check_invoice_editable(request, invoice, allowed_roles=("secretary",)):
         raise PermissionDenied("تعديل الفاتورة متاح للسكرتيرة فقط")
 
 
+def _recompute_payment_status(invoice):
+    """Keep payment_status/is_locked in sync with the invoice's current
+    total_due vs. amount_paid. A correction that adds/removes/reprices an
+    item, or changes the discount, can move total_due without touching
+    amount_paid at all — without this, a locked (PAID) invoice that just
+    had a new service added to it would keep showing "مدفوعة" even though
+    money is now owed again. Called after anything that can change
+    total_due; never touches a terminal (cancelled/refunded) invoice."""
+    if invoice.payment_status in (Invoice.CANCELLED, Invoice.REFUNDED):
+        return
+    total_due = invoice.total_due()
+    amount_paid = invoice.amount_paid or 0
+    if amount_paid >= total_due:
+        new_status, new_locked = Invoice.PAID, True
+    elif amount_paid > 0:
+        new_status, new_locked = Invoice.PARTIAL, False
+    else:
+        new_status, new_locked = Invoice.UNPAID, False
+    if new_status != invoice.payment_status or new_locked != invoice.is_locked:
+        invoice.payment_status = new_status
+        invoice.is_locked = new_locked
+        invoice.save(update_fields=["payment_status", "is_locked"])
+
+
 def _authoritative_unit_price(service, service_variant):
     """The only place that decides what an invoice item is actually billed
     at for a catalog-linked item — never trusts a unit_price the client
@@ -2278,6 +2302,8 @@ class InvoiceDetailView(APIView):
         if touches_discount:
             extra["discount_entered_by"] = request.user
         invoice = serializer.save(**extra)
+        if touches_discount:
+            _recompute_payment_status(invoice)
         return Response(sz.InvoiceSerializer(invoice).data)
 
 
@@ -2305,6 +2331,7 @@ class InvoiceItemListCreateView(APIView):
         item = serializer.save(**extra)
         if item.item_name == CONSULTATION_SERVICE_NAME:
             _bundle_diet_plan_with_consultation(invoice)
+        _recompute_payment_status(invoice)
         return Response(sz.InvoiceItemSerializer(item).data, status=status.HTTP_201_CREATED)
 
 
@@ -2331,6 +2358,7 @@ class InvoiceItemDetailView(APIView):
         if authoritative_price is not None:
             extra["unit_price"] = authoritative_price
         serializer.save(**extra)
+        _recompute_payment_status(invoice)
         return Response(serializer.data)
 
     def delete(self, request, invoice_id, item_id):
@@ -2350,6 +2378,7 @@ class InvoiceItemDetailView(APIView):
         # bundle item down with it (but leaves any manually-added diet-plan item).
         if item.item_name == CONSULTATION_SERVICE_NAME:
             invoice.items.filter(is_bundled=True, item_name=DIET_PLAN_SERVICE_NAME).delete()
+        _recompute_payment_status(invoice)
         return Response({"ok": True})
 
 
@@ -2369,16 +2398,19 @@ class InvoiceActionView(APIView):
                 amount_paid = float(request.data.get("amount_paid", 0) or 0)
             except (TypeError, ValueError):
                 raise ValidationError({"amount_paid": "قيمة غير صالحة"})
-            subtotal = sum(item.line_total() for item in invoice.items.all())
-            discount_amount = invoice.compute_discount(subtotal)
-            total_due = subtotal - discount_amount
+            total_due = invoice.total_due()
 
+            # The form always offers "the remaining balance" as the amount
+            # to collect right now (see remaining_due), so this has to add
+            # to what's already been received, not replace it — otherwise
+            # topping up a partially-paid invoice would erase the record of
+            # whatever was collected earlier.
             invoice.payment_method = payment_method
-            invoice.amount_paid = amount_paid
-            if amount_paid >= total_due:
+            invoice.amount_paid = (invoice.amount_paid or 0) + amount_paid
+            if invoice.amount_paid >= total_due:
                 invoice.payment_status = Invoice.PAID
                 invoice.is_locked = True
-            elif amount_paid > 0:
+            elif invoice.amount_paid > 0:
                 invoice.payment_status = Invoice.PARTIAL
             else:
                 invoice.payment_status = Invoice.UNPAID

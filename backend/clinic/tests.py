@@ -314,6 +314,73 @@ class InvoicePermissionTests(TestCase):
         )
         self.assertEqual(r.status_code, 400)
 
+    def test_doctor_correction_that_adds_item_unlocks_invoice_as_partial(self):
+        # The invoice was fully paid and locked at 10,000. A doctor
+        # correction adds another 10,000 service on top -- now only half
+        # of what's owed has been collected, so the badge/lock has to
+        # reflect that instead of still reading "مدفوعة".
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.payment_status, "مدفوعة جزئيا")
+        self.assertFalse(invoice.is_locked)
+        self.assertEqual(invoice.total_due(), 20000)
+
+    def test_removing_item_relocks_invoice_once_remaining_is_covered_again(self):
+        invoice = self._lock_invoice(self._create_invoice_as_secretary())
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        added_item_id = r.data["id"]
+        invoice.refresh_from_db()
+        self.assertFalse(invoice.is_locked)
+
+        r = self.client.delete(f"/api/invoices/{invoice.id}/items/{added_item_id}")
+        self.assertEqual(r.status_code, 200, r.content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.payment_status, "مدفوعة")
+        self.assertTrue(invoice.is_locked)
+
+    def test_record_payment_accumulates_instead_of_overwriting(self):
+        # Collecting money is two installments on the same invoice --
+        # the second "تسجيل الدفع" has to add to what's already been
+        # received, not wipe it out.
+        invoice = self._create_invoice_as_secretary()
+        self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_payment", "payment_method": "نقدا", "amount_paid": 4000},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.amount_paid, 4000)
+        self.assertEqual(invoice.payment_status, "مدفوعة جزئيا")
+
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_payment", "payment_method": "نقدا", "amount_paid": 6000},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.amount_paid, 10000)
+        self.assertEqual(invoice.payment_status, "مدفوعة")
+        self.assertTrue(invoice.is_locked)
+
     def test_cancel_still_doctor_only(self):
         invoice = self._create_invoice_as_secretary()
         self.client.force_authenticate(self.secretary)

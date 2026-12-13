@@ -914,6 +914,22 @@ class Invoice(models.Model):
             return min(self.discount_fixed_amount or 0, subtotal)
         return round(subtotal * (self.discount_pct or 0) / 100)
 
+    def total_due(self):
+        """Subtotal minus discount, computed fresh from the invoice's
+        current items — the one source of truth other code reaches for
+        instead of re-deriving subtotal/discount separately (see
+        InvoiceActionView's record_payment action and
+        views._recompute_payment_status).
+
+        Deliberately queries InvoiceItem directly instead of
+        self.items.all(): callers often hold an `invoice` that was fetched
+        with prefetch_related("items") *before* an item was just
+        added/removed/edited in the same request (see _invoice_or_404) —
+        self.items.all() would then return that now-stale cached list
+        instead of hitting the database again."""
+        subtotal = sum(item.line_total() for item in InvoiceItem.objects.filter(invoice_id=self.pk))
+        return subtotal - self.compute_discount(subtotal)
+
     def __str__(self):
         return f"فاتورة #{self.invoice_number} - {self.patient.user.full_name}"
 
