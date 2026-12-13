@@ -113,7 +113,7 @@ function render() {
         </div>
         ${cancelled ? "" : `<div class="bk-actions">
           <button class="btn small secondary" onclick="toggleEdit()">✏️ إكمال / تعديل البيانات</button>
-          <a class="btn small wa" href="https://wa.me/${waDigits(r.phone)}?text=${encodeURIComponent(`مرحباً ${r.full_name} 🌿\nنتواصل معكم من عيادة الدكتورة ميس بخصوص طلب الحجز رقم ${r.tracking_code}.`)}" target="_blank" rel="noopener" onclick="act('whatsapp_opened')">💬 تواصل عبر واتساب</a>
+          <a class="btn small wa" href="https://wa.me/${waDigits(r.phone)}?text=${encodeURIComponent(contactMessage(r, confirmed))}" target="_blank" rel="noopener" onclick="act('whatsapp_opened')">💬 ${confirmed ? "تذكير بالموعد عبر واتساب" : "تواصل عبر واتساب"}</a>
           <a class="btn small secondary" href="tel:${esc(localPhone(r.phone))}">📞 اتصال</a>
         </div>`}
         <form id="editForm" style="display:none; margin-top:12px;" onsubmit="saveEdit(event)">
@@ -241,10 +241,18 @@ async function submitAppt(ev, kind) {
   }
 }
 
+function reminderMessage(r) {
+  return `مرحباً ${r.full_name} 🌿\nنذكّركم بموعدكم في عيادة الدكتورة ميس يوم ${r.appointment_date}، الساعة ${r.appointment_time} بتوقيت العراق.\nنوع الموعد: ${r.visit_type === "online" ? "أونلاين" : "زيارة العيادة"}.\nنتمنى لكم دوام الصحة والعافية 💚`;
+}
+// Before the appointment is confirmed there's no date/time yet, so this
+// stays a plain "we're reaching out about your booking" message. Once
+// the secretary confirms the appointment, the same button turns into a
+// ready-made reminder with the actual date and time.
+function contactMessage(r, confirmed) {
+  return confirmed ? reminderMessage(r) : `مرحباً ${r.full_name} 🌿\nنتواصل معكم من عيادة الدكتورة ميس بخصوص طلب الحجز رقم ${r.tracking_code}.`;
+}
 function waReminderLink() {
-  const r = R;
-  const msg = `مرحباً ${r.full_name} 🌿\nنذكّركم بموعدكم في عيادة الدكتورة ميس يوم ${r.appointment_date}، الساعة ${r.appointment_time} بتوقيت العراق.\nنوع الموعد: ${r.visit_type === "online" ? "أونلاين" : "زيارة العيادة"}.\nنتمنى لكم دوام الصحة والعافية 💚`;
-  return `https://wa.me/${waDigits(r.phone)}?text=${encodeURIComponent(msg)}`;
+  return `https://wa.me/${waDigits(R.phone)}?text=${encodeURIComponent(reminderMessage(R))}`;
 }
 
 function toggleEdit() { const f = document.getElementById("editForm"); f.style.display = f.style.display === "none" ? "block" : "none"; }
