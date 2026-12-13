@@ -101,15 +101,18 @@ class MounjaroDoseEditTests(TestCase):
 
 
 class InvoicePermissionTests(TestCase):
-    """Secretary owns day-to-day invoice editing; the doctor can only view,
-    except for correcting a locked (fully-paid) invoice, and cancel/refund
-    which stay doctor-only."""
+    """Secretary owns day-to-day invoice editing (items at their catalog
+    price, payment, notes); the doctor can only view, except: correcting a
+    locked (fully-paid) invoice, cancel/refund, and — since price/discount
+    control is the doctor's — adding a priced item herself (catalog or
+    custom) even on a non-locked invoice."""
 
     def setUp(self):
         self.doctor = User.objects.create_user("doc2@test.local", "x", full_name="Doc", role="doctor")
         self.secretary = User.objects.create_user("sec2@test.local", "x", full_name="Sec", role="secretary")
         pu = User.objects.create_user("p2@test.local", "x", full_name="Pat", role="patient")
         self.patient = Patient.objects.create(user=pu, file_number="T-2")
+        self.service = Service.objects.create(name="كشفية", category="كشفية ومتابعة", price=10000)
         self.client = APIClient()
 
     def _create_invoice_as_secretary(self):
@@ -134,30 +137,65 @@ class InvoicePermissionTests(TestCase):
             r = self.client.get(f"/api/invoices/{invoice.id}")
             self.assertEqual(r.status_code, 200, r.content)
 
-    def test_secretary_adds_item_to_unlocked_invoice(self):
+    def test_secretary_adds_catalog_item_to_unlocked_invoice(self):
         invoice = self._create_invoice_as_secretary()
         r = self.client.post(
             f"/api/invoices/{invoice.id}/items",
-            {"item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
             format="json",
         )
         self.assertEqual(r.status_code, 201, r.content)
 
-    def test_doctor_cannot_add_item_to_unlocked_invoice(self):
+    def test_doctor_can_add_catalog_item_to_unlocked_invoice(self):
         invoice = self._create_invoice_as_secretary()
         self.client.force_authenticate(self.doctor)
         r = self.client.post(
             f"/api/invoices/{invoice.id}/items",
-            {"item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+
+    def test_secretary_cannot_add_custom_item(self):
+        """A custom (non-catalog) item has no pinned price — that's a price
+        decision, so it's doctor-only now, even on a non-locked invoice."""
+        invoice = self._create_invoice_as_secretary()
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"item_name": "استشارة خاصة", "unit_price": 30000, "quantity": 1},
             format="json",
         )
         self.assertEqual(r.status_code, 403)
+
+    def test_doctor_can_add_custom_item_at_her_own_price(self):
+        invoice = self._create_invoice_as_secretary()
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"item_name": "استشارة خاصة", "unit_price": 30000, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.data["unit_price"], 30000)
+
+    def test_secretary_cannot_override_catalog_price(self):
+        """unit_price is always pinned to the service's own price server-side
+        — a secretary typing a different number is silently ignored, not
+        just rejected, so there's no way to under/over-bill via this field."""
+        invoice = self._create_invoice_as_secretary()
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 1, "quantity": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.data["unit_price"], 10000)
 
     def _lock_invoice(self, invoice):
         self.client.force_authenticate(self.secretary)
         self.client.post(
             f"/api/invoices/{invoice.id}/items",
-            {"item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
             format="json",
         )
         r = self.client.post(
@@ -214,22 +252,27 @@ class InvoicePermissionTests(TestCase):
 
 class InvoiceDiscountTests(TestCase):
     """Percentage vs. fixed-amount discount, and that switching type clears
-    the other value instead of silently combining them."""
+    the other value instead of silently combining them. Discount-granting
+    is doctor-only (see InvoiceDetailView.put / DISCOUNT_FIELDS), so these
+    tests set up the invoice as the secretary and then apply the discount
+    as the doctor, same as the real flow."""
 
     def setUp(self):
         self.doctor = User.objects.create_user("doc3@test.local", "x", full_name="Doc", role="doctor")
         self.secretary = User.objects.create_user("sec3@test.local", "x", full_name="Sec", role="secretary")
         pu = User.objects.create_user("p3@test.local", "x", full_name="Pat", role="patient")
         self.patient = Patient.objects.create(user=pu, file_number="T-3")
+        service = Service.objects.create(name="كشفية", category="كشفية ومتابعة", price=100000)
         self.client = APIClient()
         self.client.force_authenticate(self.secretary)
         r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
         self.invoice = Invoice.objects.get(id=r.data["id"])
         self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "كشفية", "unit_price": 100000, "quantity": 1},
+            {"service": service.id, "item_name": "كشفية", "unit_price": 100000, "quantity": 1},
             format="json",
         )
+        self.client.force_authenticate(self.doctor)
 
     def test_fixed_amount_discount(self):
         r = self.client.put(
@@ -287,6 +330,22 @@ class InvoiceDiscountTests(TestCase):
         )
         self.assertEqual(r.status_code, 400)
 
+    def test_secretary_cannot_apply_discount(self):
+        self.client.force_authenticate(self.secretary)
+        r = self.client.put(
+            f"/api/invoices/{self.invoice.id}",
+            {"discount_type": "fixed", "discount_fixed_amount": 5000, "discount_reason_key": "الأصدقاء"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 403)
+
+    def test_secretary_can_still_edit_notes(self):
+        """Discount fields are doctor-gated; notes (not a price/discount
+        field) stay secretary territory on the same endpoint."""
+        self.client.force_authenticate(self.secretary)
+        r = self.client.put(f"/api/invoices/{self.invoice.id}", {"notes": "ملاحظة"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
 
 class InvoiceDietPlanBundleTests(TestCase):
     """Adding the consultation ("كشفية الطبيب") to an invoice must
@@ -296,7 +355,8 @@ class InvoiceDietPlanBundleTests(TestCase):
         self.secretary = User.objects.create_user("sec4@test.local", "x", full_name="Sec", role="secretary")
         pu = User.objects.create_user("p4@test.local", "x", full_name="Pat", role="patient")
         self.patient = Patient.objects.create(user=pu, file_number="T-4")
-        Service.objects.get_or_create(name="كشفية الطبيب", defaults={"category": "كشفية ومتابعة", "price": 25000})
+        self.consultation_service, _ = Service.objects.get_or_create(name="كشفية الطبيب", defaults={"category": "كشفية ومتابعة", "price": 25000})
+        self.inbody_service, _ = Service.objects.get_or_create(name="فحص جهاز InBody", defaults={"category": "فحوصات", "price": 15000})
         Service.objects.get_or_create(name="إعداد النظام الغذائي", defaults={"category": "أنظمة غذائية", "price": 25000})
         self.client = APIClient()
         self.client.force_authenticate(self.secretary)
@@ -306,7 +366,7 @@ class InvoiceDietPlanBundleTests(TestCase):
     def test_consultation_auto_bundles_diet_plan(self):
         r = self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            {"service": self.consultation_service.id, "item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
             format="json",
         )
         self.assertEqual(r.status_code, 201, r.content)
@@ -320,12 +380,12 @@ class InvoiceDietPlanBundleTests(TestCase):
     def test_bundle_not_duplicated_on_second_consultation_item(self):
         self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            {"service": self.consultation_service.id, "item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
             format="json",
         )
         self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            {"service": self.consultation_service.id, "item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
             format="json",
         )
         bundled = self.invoice.items.filter(is_bundled=True)
@@ -334,7 +394,7 @@ class InvoiceDietPlanBundleTests(TestCase):
     def test_bundled_item_cannot_be_deleted_directly(self):
         self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            {"service": self.consultation_service.id, "item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
             format="json",
         )
         bundled_item = self.invoice.items.get(is_bundled=True)
@@ -344,7 +404,7 @@ class InvoiceDietPlanBundleTests(TestCase):
     def test_deleting_consultation_removes_its_bundle(self):
         r = self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
+            {"service": self.consultation_service.id, "item_name": "كشفية الطبيب", "unit_price": 25000, "quantity": 1},
             format="json",
         )
         consultation_item_id = r.data["id"]
@@ -355,7 +415,7 @@ class InvoiceDietPlanBundleTests(TestCase):
     def test_unrelated_item_does_not_trigger_bundle(self):
         self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "فحص جهاز InBody", "unit_price": 15000, "quantity": 1},
+            {"service": self.inbody_service.id, "item_name": "فحص جهاز InBody", "unit_price": 15000, "quantity": 1},
             format="json",
         )
         self.assertEqual(self.invoice.items.count(), 1)
@@ -426,13 +486,14 @@ class InvoiceWhatsAppSendTests(TestCase):
         self.doctor = User.objects.create_user("doc6@test.local", "x", full_name="Doc", role="doctor")
         pu = User.objects.create_user("p6@test.local", "x", full_name="Pat", role="patient", phone="07701234567")
         self.patient = Patient.objects.create(user=pu, file_number="T-6")
+        service = Service.objects.create(name="كشفية", category="كشفية ومتابعة", price=25000)
         self.client = APIClient()
         self.client.force_authenticate(self.secretary)
         r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
         self.invoice = Invoice.objects.get(id=r.data["id"])
         self.client.post(
             f"/api/invoices/{self.invoice.id}/items",
-            {"item_name": "كشفية", "unit_price": 25000, "quantity": 1},
+            {"service": service.id, "item_name": "كشفية", "unit_price": 25000, "quantity": 1},
             format="json",
         )
 

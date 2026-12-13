@@ -200,6 +200,14 @@ function canEditInvoice() {
   return role === "secretary";
 }
 
+// Price/discount control is the doctor's (clinic policy) — day-to-day items,
+// payment and notes stay with the secretary via canEditInvoice() above.
+function canEditDiscount() {
+  if (!currentInvoice) return false;
+  if (["ملغاة", "مستردة"].includes(currentInvoice.payment_status)) return false;
+  return role === "doctor";
+}
+
 // A locked (fully paid) invoice can only be touched by a doctor, and only
 // with a documented correction reason — this mirrors the server-side gate,
 // prompting for the reason up front instead of failing then retrying.
@@ -291,16 +299,22 @@ function renderInvoice() {
   document.getElementById("secretaryInvoiceActions").style.display = role === "secretary" ? "" : "none";
 
   const canEdit = canEditInvoice();
-  document.getElementById("addItemBtn").style.display = canEdit ? "" : "none";
+  // Adding a custom (non-catalog) item is a price decision, so the doctor
+  // can always reach it (even on a non-locked invoice she otherwise can't
+  // touch) — adding a catalog item at its pinned price is harmless either
+  // way and rides along with the same button.
+  const canAddItem = canEdit || (role === "doctor" && !["ملغاة", "مستردة"].includes(inv.payment_status));
+  document.getElementById("addItemBtn").style.display = canAddItem ? "" : "none";
   document.getElementById("addFreeFollowupBtn").style.display = canEdit ? "" : "none";
 
-  document.getElementById("disc_type").disabled = !canEdit;
-  document.getElementById("disc_pct").disabled = !canEdit;
-  document.getElementById("disc_fixed_amount").disabled = !canEdit;
-  document.getElementById("disc_reason").disabled = !canEdit;
-  document.getElementById("disc_custom").disabled = !canEdit;
-  document.getElementById("disc_approved_by").disabled = !canEdit;
-  document.getElementById("discSaveBtn").style.display = canEdit ? "" : "none";
+  const canEditDisc = canEditDiscount();
+  document.getElementById("disc_type").disabled = !canEditDisc;
+  document.getElementById("disc_pct").disabled = !canEditDisc;
+  document.getElementById("disc_fixed_amount").disabled = !canEditDisc;
+  document.getElementById("disc_reason").disabled = !canEditDisc;
+  document.getElementById("disc_custom").disabled = !canEditDisc;
+  document.getElementById("disc_approved_by").disabled = !canEditDisc;
+  document.getElementById("discSaveBtn").style.display = canEditDisc ? "" : "none";
 
   document.getElementById("pay_method").disabled = !canEdit;
   document.getElementById("pay_amount").disabled = !canEdit;
@@ -317,7 +331,9 @@ function renderItems() {
     wrap.innerHTML = `<div class="empty-state">لا توجد أصناف بعد.</div>`;
     return;
   }
-  const canEdit = canEditInvoice();
+  // Mirrors the add-item exception: the doctor can delete items even on a
+  // non-locked invoice she otherwise can't touch (see renderInvoice()).
+  const canEdit = canEditInvoice() || (role === "doctor" && !["ملغاة", "مستردة"].includes(currentInvoice.payment_status));
   wrap.innerHTML = `
     <table>
       <thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الوحدة</th><th>المجموع</th><th></th></tr></thead>
@@ -340,9 +356,15 @@ document.getElementById("addItemBtn").addEventListener("click", () => {
   document.getElementById("item_variant_field").style.display = "none";
   document.getElementById("item_quantity").value = 1;
   document.getElementById("item_unit_price").value = "";
+  document.getElementById("item_unit_price").readOnly = true;
   document.getElementById("item_custom_field").style.display = "none";
   document.getElementById("item_custom_name").value = "";
   document.getElementById("item_service_select").disabled = false;
+  // Pricing is the doctor's call (service price / seasonal offer) — the
+  // secretary picks a service and bills exactly what the catalog says, with
+  // no "custom, unpriced item" escape hatch (that's just typing in an
+  // arbitrary price under another name).
+  document.getElementById("itemCustomToggleBtn").style.display = role === "doctor" ? "" : "none";
   document.getElementById("itemFormCard").style.display = "";
   document.getElementById("itemFormCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
@@ -352,7 +374,11 @@ document.getElementById("itemCustomToggleBtn").addEventListener("click", () => {
   document.getElementById("item_custom_field").style.display = isCustomItem ? "" : "none";
   document.getElementById("item_service_select").disabled = isCustomItem;
   document.getElementById("item_variant_field").style.display = "none";
-  if (isCustomItem) document.getElementById("item_service_select").value = "";
+  document.getElementById("item_unit_price").readOnly = !isCustomItem;
+  if (isCustomItem) {
+    document.getElementById("item_service_select").value = "";
+    document.getElementById("item_unit_price").value = "";
+  }
 });
 
 document.getElementById("item_service_select").addEventListener("change", () => {

@@ -2117,13 +2117,25 @@ def _invoice_or_404(invoice_id):
         raise NotFound("الفاتورة غير موجودة")
 
 
-def _check_invoice_editable(request, invoice):
+# Price/discount control lives with the doctor (clinic policy); day-to-day
+# invoice operations (adding catalog items, recording payments, notes,
+# printing/exporting/sending) stay with the secretary. See
+# _check_invoice_editable's `allowed_roles` and _authoritative_unit_price.
+DISCOUNT_FIELDS = {
+    "discount_type", "discount_pct", "discount_fixed_amount",
+    "discount_reason_key", "discount_reason_custom", "discount_approved_by",
+}
+
+
+def _check_invoice_editable(request, invoice, allowed_roles=("secretary",)):
     """Shared gate for anything that mutates an invoice or its items.
     Cancelled/refunded invoices are terminal — nobody edits them. Day-to-day
-    editing (items, discount, payment) is secretary-only. The one exception:
-    a locked (fully paid) invoice can only be touched by a doctor, and only
-    with a documented reason, which is logged and stored on the invoice —
-    the secretary cannot edit a locked invoice at all."""
+    editing (items, payment, notes) is secretary-only; price/discount
+    changes require `allowed_roles=("doctor",)` from the caller (see
+    InvoiceDetailView.put and _authoritative_unit_price). The one exception
+    to all of this: a locked (fully paid) invoice can only be touched by a
+    doctor, and only with a documented reason, which is logged and stored
+    on the invoice — nobody else can edit a locked invoice at all."""
     if invoice.payment_status in (Invoice.CANCELLED, Invoice.REFUNDED):
         raise PermissionDenied("لا يمكن تعديل فاتورة ملغاة أو مستردة")
     if invoice.is_locked:
@@ -2136,8 +2148,23 @@ def _check_invoice_editable(request, invoice):
         invoice.last_correction_by = request.user
         invoice.save(update_fields=["last_correction_reason", "last_correction_by"])
         log_action(request.user, "invoice_corrected", invoice=invoice, detail=reason)
-    elif request.user.role != "secretary":
+    elif request.user.role not in allowed_roles:
+        if allowed_roles == ("doctor",):
+            raise PermissionDenied("تعديل السعر أو الخصم متاح للطبيب فقط")
         raise PermissionDenied("تعديل الفاتورة متاح للسكرتيرة فقط")
+
+
+def _authoritative_unit_price(service, service_variant):
+    """The only place that decides what an invoice item is actually billed
+    at for a catalog-linked item — never trusts a unit_price the client
+    sent. Returns None when there's no service (a custom/free-text item,
+    which has no catalog price to pin and is gated to doctor-only instead —
+    see InvoiceItemListCreateView.post)."""
+    if service_variant is not None:
+        return service_variant.price
+    if service is not None:
+        return service.effective_price
+    return None
 
 
 class InvoiceListCreateView(APIView):
@@ -2204,21 +2231,25 @@ class InvoiceDetailView(APIView):
 
     def put(self, request, invoice_id):
         invoice = _invoice_or_404(invoice_id)
-        _check_invoice_editable(request, invoice)
 
         data = dict(request.data)
         data.pop("correction_reason", None)
-        # A discount applied by a secretary must name a doctor as approver;
-        # a doctor applying their own discount is auto-approved. Works the
-        # same for either discount_type (percentage or fixed amount).
+
+        # Discount fields are doctor-only (price/discount control is the
+        # doctor's — see DISCOUNT_FIELDS); everything else this endpoint
+        # touches (currently just notes) stays secretary day-to-day work.
+        touches_discount = bool(DISCOUNT_FIELDS & set(data.keys()))
+        _check_invoice_editable(request, invoice, allowed_roles=("doctor",) if touches_discount else ("secretary",))
+
         discount_type = data.get("discount_type", invoice.discount_type)
         is_discounting = (
             float(data.get("discount_fixed_amount") or 0) > 0 if discount_type == Invoice.FIXED
             else float(data.get("discount_pct") or 0) > 0
         )
         if is_discounting:
-            if request.user.role == "doctor" and not data.get("discount_approved_by"):
-                data["discount_approved_by"] = request.user.id
+            # Only a doctor can reach this point (the gate above already
+            # enforced it), so she's always her own approver.
+            data.setdefault("discount_approved_by", request.user.id)
             subtotal = sum(item.line_total() for item in invoice.items.all())
             if subtotal <= 0:
                 raise ValidationError({"discount_pct": "لا يمكن تطبيق خصم على فاتورة بمجموع صفر (مثل المتابعة المجانية وحدها)"})
@@ -2226,7 +2257,7 @@ class InvoiceDetailView(APIView):
         serializer = sz.InvoiceSerializer(invoice, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         extra = {}
-        if is_discounting:
+        if touches_discount:
             extra["discount_entered_by"] = request.user
         invoice = serializer.save(**extra)
         return Response(sz.InvoiceSerializer(invoice).data)
@@ -2237,11 +2268,23 @@ class InvoiceItemListCreateView(APIView):
 
     def post(self, request, invoice_id):
         invoice = _invoice_or_404(invoice_id)
-        _check_invoice_editable(request, invoice)
         serializer = sz.InvoiceItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        service = serializer.validated_data.get("service")
+        service_variant = serializer.validated_data.get("service_variant")
+        authoritative_price = _authoritative_unit_price(service, service_variant)
+        # A custom (non-catalog) item has no pinned price to fall back on —
+        # that's typing in an arbitrary price, so only the doctor can add
+        # one. A catalog item is priced from the catalog either way, so the
+        # doctor can add those too (mirrors her being able to delete any
+        # item — see InvoiceItemDetailView.delete).
+        allowed_roles = ("secretary", "doctor") if authoritative_price is not None else ("doctor",)
+        _check_invoice_editable(request, invoice, allowed_roles=allowed_roles)
         order = invoice.items.count()
-        item = serializer.save(invoice=invoice, order=order)
+        extra = {"invoice": invoice, "order": order}
+        if authoritative_price is not None:
+            extra["unit_price"] = authoritative_price
+        item = serializer.save(**extra)
         if item.item_name == CONSULTATION_SERVICE_NAME:
             _bundle_diet_plan_with_consultation(invoice)
         return Response(sz.InvoiceItemSerializer(item).data, status=status.HTTP_201_CREATED)
@@ -2258,16 +2301,27 @@ class InvoiceItemDetailView(APIView):
 
     def put(self, request, invoice_id, item_id):
         invoice = _invoice_or_404(invoice_id)
-        _check_invoice_editable(request, invoice)
         item = self._get_item(invoice, item_id)
         serializer = sz.InvoiceItemSerializer(item, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        service = serializer.validated_data.get("service", item.service)
+        service_variant = serializer.validated_data.get("service_variant", item.service_variant)
+        authoritative_price = _authoritative_unit_price(service, service_variant)
+        allowed_roles = ("secretary", "doctor") if authoritative_price is not None else ("doctor",)
+        _check_invoice_editable(request, invoice, allowed_roles=allowed_roles)
+        extra = {}
+        if authoritative_price is not None:
+            extra["unit_price"] = authoritative_price
+        serializer.save(**extra)
         return Response(serializer.data)
 
     def delete(self, request, invoice_id, item_id):
         invoice = _invoice_or_404(invoice_id)
-        _check_invoice_editable(request, invoice)
+        # Mirrors the add-item exception: the doctor can always remove an
+        # item (hers or the secretary's), even on a non-locked invoice she
+        # otherwise can't touch, since undoing a priced item is the same
+        # kind of call as adding one.
+        _check_invoice_editable(request, invoice, allowed_roles=("secretary", "doctor"))
         item = self._get_item(invoice, item_id)
         if item.is_free_followup:
             raise PermissionDenied("لا يمكن حذف بند المتابعة المجانية بشكل منفرد")
