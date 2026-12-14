@@ -55,7 +55,7 @@
     </div>
 
     <div class="card" id="itemFormCard" style="display:none;">
-      <h4 style="margin-top:0;">إضافة صنف</h4>
+      <h4 style="margin-top:0;" id="itemFormTitle">إضافة صنف</h4>
       <div class="grid">
         <div class="field">
           <label>الخدمة</label>
@@ -176,6 +176,7 @@ if (!invoiceId) location.href = "invoices.html";
 let currentInvoice = null;
 let services = [];
 let isCustomItem = false;
+let editingItemId = null;
 
 function escapeHtml(s) {
   const div = document.createElement("div");
@@ -349,20 +350,40 @@ function renderItems() {
     <table>
       <thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الوحدة</th><th>المجموع</th><th></th></tr></thead>
       <tbody>
-        ${items.map((it) => `
+        ${items.map((it) => {
+          // A catalog-priced item (service/variant set) can be edited by
+          // either role, same as deleting it; a custom item has no pinned
+          // price to fall back on, so — same as adding one — only the
+          // doctor can edit it (mirrors InvoiceItemListCreateView.post's
+          // allowed_roles on the backend).
+          const isCatalogItem = !!(it.service || it.service_variant);
+          const canEditThisItem = canEdit && !it.is_free_followup && !it.is_bundled && (isCatalogItem || role === "doctor");
+          const canDeleteThisItem = canEdit && !it.is_free_followup && !it.is_bundled;
+          return `
           <tr>
-            <td>${escapeHtml(it.item_name)}${it.is_free_followup ? ` <span class="badge green">مجانية</span>` : ""}${it.is_bundled ? ` <span class="badge" title="يُضاف تلقائياً مع الكشفية">ضمن البكج</span>` : ""}</td>
+            <td>${escapeHtml(it.item_name)}
+              ${it.is_free_followup ? ` <span class="badge green">مجانية</span>` : ""}
+              ${it.is_bundled ? ` <span class="badge" title="يُضاف تلقائياً مع الكشفية">ضمن البكج</span>` : ""}
+              ${it.is_paid ? ` <span class="badge green" title="مغطّى ضمن المبلغ المدفوع حتى الآن">✓ مدفوع</span>` : ` <span class="badge orange" title="غير مغطّى بعد — يحتاج دفعاً إضافياً">✗ لم يتم الدفع</span>`}
+            </td>
             <td>${it.quantity}</td>
             <td>${money(it.unit_price)}</td>
             <td>${money(it.line_total)}</td>
-            <td>${(canEdit && !it.is_free_followup && !it.is_bundled) ? `<button type="button" class="btn small danger" onclick="deleteItem(${it.id})">حذف</button>` : ""}</td>
-          </tr>`).join("")}
+            <td>
+              ${canEditThisItem ? `<button type="button" class="btn small secondary" onclick="editItem(${it.id})">✏️ تعديل</button>` : ""}
+              ${canDeleteThisItem ? `<button type="button" class="btn small danger" onclick="deleteItem(${it.id})">حذف</button>` : ""}
+            </td>
+          </tr>`;
+        }).join("")}
       </tbody>
     </table>`;
 }
 
 document.getElementById("addItemBtn").addEventListener("click", () => {
   isCustomItem = false;
+  editingItemId = null;
+  document.getElementById("itemFormTitle").textContent = "إضافة صنف";
+  document.getElementById("itemSaveBtn").textContent = "حفظ الصنف";
   document.getElementById("item_service_select").value = "";
   document.getElementById("item_variant_field").style.display = "none";
   document.getElementById("item_quantity").value = 1;
@@ -415,8 +436,49 @@ document.getElementById("item_variant_select").addEventListener("change", (e) =>
 });
 
 document.getElementById("itemCancelBtn").addEventListener("click", () => {
+  editingItemId = null;
   document.getElementById("itemFormCard").style.display = "none";
 });
+
+function editItem(itemId) {
+  const it = (currentInvoice.items || []).find((i) => i.id === itemId);
+  if (!it) return;
+  editingItemId = itemId;
+  isCustomItem = !it.service && !it.service_variant;
+
+  document.getElementById("itemFormTitle").textContent = "تعديل صنف";
+  document.getElementById("itemSaveBtn").textContent = "حفظ التعديل";
+  document.getElementById("itemCustomToggleBtn").style.display = role === "doctor" ? "" : "none";
+  document.getElementById("item_quantity").value = it.quantity;
+
+  if (isCustomItem) {
+    document.getElementById("item_service_select").value = "";
+    document.getElementById("item_service_select").disabled = true;
+    document.getElementById("item_variant_field").style.display = "none";
+    document.getElementById("item_custom_field").style.display = "";
+    document.getElementById("item_custom_name").value = it.item_name;
+    document.getElementById("item_unit_price").readOnly = false;
+    document.getElementById("item_unit_price").value = it.unit_price;
+  } else {
+    document.getElementById("item_custom_field").style.display = "none";
+    document.getElementById("item_custom_name").value = "";
+    document.getElementById("item_service_select").disabled = false;
+    document.getElementById("item_service_select").value = String(it.service || "");
+    document.getElementById("item_service_select").dispatchEvent(new Event("change"));
+    const service = services.find((s) => String(s.id) === String(it.service));
+    if (service && service.has_variants && it.service_variant) {
+      document.getElementById("item_variant_select").value = String(it.service_variant);
+    }
+    // The item's own billed price/quantity, not whatever the catalog
+    // happens to show right now — saving without changing anything
+    // shouldn't silently reprice it to today's catalog price.
+    document.getElementById("item_unit_price").readOnly = true;
+    document.getElementById("item_unit_price").value = it.unit_price;
+  }
+
+  document.getElementById("itemFormCard").style.display = "";
+  document.getElementById("itemFormCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
 
 document.getElementById("itemSaveBtn").addEventListener("click", async () => {
   hideMsg(msgEl);
@@ -446,10 +508,18 @@ document.getElementById("itemSaveBtn").addEventListener("click", async () => {
     const payload = withCorrectionReason(basePayload);
     if (!payload) return;
 
-    await apiFetch(`/api/invoices/${invoiceId}/items`, { method: "POST", body: JSON.stringify(payload) });
-    document.getElementById("itemFormCard").style.display = "none";
-    await loadInvoice();
-    showMsg(msgEl, "تمت إضافة الصنف ✅", "success");
+    if (editingItemId) {
+      await apiFetch(`/api/invoices/${invoiceId}/items/${editingItemId}`, { method: "PUT", body: JSON.stringify(payload) });
+      editingItemId = null;
+      document.getElementById("itemFormCard").style.display = "none";
+      await loadInvoice();
+      showMsg(msgEl, "تم تحديث الصنف ✅", "success");
+    } else {
+      await apiFetch(`/api/invoices/${invoiceId}/items`, { method: "POST", body: JSON.stringify(payload) });
+      document.getElementById("itemFormCard").style.display = "none";
+      await loadInvoice();
+      showMsg(msgEl, "تمت إضافة الصنف ✅", "success");
+    }
   } catch (err) { showMsg(msgEl, err.message, "error"); }
 });
 

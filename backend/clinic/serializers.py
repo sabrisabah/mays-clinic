@@ -717,17 +717,36 @@ class ServiceSerializer(serializers.ModelSerializer):
 
 class InvoiceItemSerializer(serializers.ModelSerializer):
     line_total = serializers.SerializerMethodField()
+    is_paid = serializers.SerializerMethodField()
 
     class Meta:
         model = InvoiceItem
         fields = [
             "id", "invoice", "service", "service_variant", "item_name",
             "unit_price", "quantity", "line_total", "is_free_followup", "is_bundled", "order",
+            "is_paid",
         ]
-        read_only_fields = ["id", "invoice", "is_free_followup", "is_bundled"]
+        read_only_fields = ["id", "invoice", "is_free_followup", "is_bundled", "is_paid"]
 
     def get_line_total(self, obj):
         return obj.line_total()
+
+    def get_is_paid(self, obj):
+        """Payment on an invoice is one lump sum, not tracked per item, so
+        this is an order-based approximation: items are "checked off" in
+        the same order they were added, up to however much has actually
+        been paid. It ignores any discount, so it's a visual hint for
+        staff (e.g. "which service on this invoice is the new, unpaid
+        one after a correction?"), never an accounting figure —
+        Invoice.remaining_due stays the one source of truth for what's
+        actually still owed."""
+        amount_paid = obj.invoice.amount_paid or 0
+        cumulative = 0
+        for sibling in InvoiceItem.objects.filter(invoice_id=obj.invoice_id).order_by("order", "id"):
+            cumulative += sibling.line_total()
+            if sibling.id == obj.id:
+                return cumulative <= amount_paid
+        return False
 
     def validate(self, attrs):
         service = attrs.get("service", getattr(self.instance, "service", None))

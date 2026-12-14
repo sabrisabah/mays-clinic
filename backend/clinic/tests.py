@@ -228,6 +228,68 @@ class InvoicePermissionTests(TestCase):
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(r.data["unit_price"], 10000)
 
+    def test_secretary_can_edit_catalog_item_quantity(self):
+        invoice = self._create_invoice_as_secretary()
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        item_id = r.data["id"]
+        r = self.client.put(
+            f"/api/invoices/{invoice.id}/items/{item_id}",
+            {"service": self.service.id, "item_name": "كشفية", "quantity": 2},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["quantity"], 2)
+        # unit_price is still pinned server-side to the catalog price, not
+        # whatever the client sent (or omitted).
+        self.assertEqual(r.data["unit_price"], 10000)
+
+    def test_secretary_cannot_edit_custom_item(self):
+        invoice = self._create_invoice_as_secretary()
+        self.client.force_authenticate(self.doctor)
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"item_name": "استشارة خاصة", "unit_price": 30000, "quantity": 1},
+            format="json",
+        )
+        item_id = r.data["id"]
+        self.client.force_authenticate(self.secretary)
+        r = self.client.put(
+            f"/api/invoices/{invoice.id}/items/{item_id}",
+            {"item_name": "استشارة خاصة", "unit_price": 30000, "quantity": 2},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 403)
+
+    def test_item_is_paid_reflects_how_much_has_been_received_so_far(self):
+        # Two 10,000 items, only the first is covered by what's been paid.
+        invoice = self._create_invoice_as_secretary()
+        r1 = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        r2 = self.client.post(
+            f"/api/invoices/{invoice.id}/items",
+            {"service": self.service.id, "item_name": "كشفية", "unit_price": 10000, "quantity": 1},
+            format="json",
+        )
+        self.assertFalse(r1.data["is_paid"])
+        self.assertFalse(r2.data["is_paid"])
+
+        r = self.client.post(
+            f"/api/invoices/{invoice.id}/action",
+            {"action": "record_payment", "payment_method": "نقدا", "amount_paid": 10000},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        items_by_order = sorted(r.data["items"], key=lambda it: it["order"])
+        self.assertTrue(items_by_order[0]["is_paid"])
+        self.assertFalse(items_by_order[1]["is_paid"])
+
     def _lock_invoice(self, invoice):
         self.client.force_authenticate(self.secretary)
         self.client.post(
