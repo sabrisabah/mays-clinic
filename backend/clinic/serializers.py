@@ -854,3 +854,45 @@ class AuditLogEntrySerializer(serializers.ModelSerializer):
         model = AuditLogEntry
         fields = ["id", "actor", "actor_name", "action", "invoice", "detail", "created_at"]
         read_only_fields = fields
+
+
+class ClinicVisitSerializer(serializers.ModelSerializer):
+    """One visit row for the secretary/doctor attendance screens.
+    scheduled_date/time are the Baghdad clock time as booked (scheduled_at
+    is stored in the wall-clock convention — see clinic/visit_time.py)."""
+    patient_id = serializers.IntegerField(read_only=True)
+    patient_name = serializers.CharField(source="patient.user.full_name", read_only=True)
+    patient_file_number = serializers.CharField(source="patient.file_number", read_only=True)
+    patient_phone = serializers.CharField(source="patient.user.phone", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    source_label = serializers.CharField(source="get_source_display", read_only=True)
+    visit_type_label = serializers.CharField(source="get_visit_type_display", read_only=True)
+    scheduled_date = serializers.SerializerMethodField()
+    scheduled_time = serializers.SerializerMethodField()
+    booking_id = serializers.SerializerMethodField()
+    booking_tracking_code = serializers.SerializerMethodField()
+    checked_in_by_name = serializers.CharField(source="checked_in_by.full_name", read_only=True, default=None)
+
+    class Meta:
+        from .models import ClinicVisit
+        model = ClinicVisit
+        fields = [
+            "id", "patient_id", "patient_name", "patient_file_number", "patient_phone",
+            "status", "status_label", "source", "source_label", "visit_type", "visit_type_label",
+            "scheduled_at", "scheduled_date", "scheduled_time", "visit_at", "checked_in_at", "checked_in_by_name",
+            "started_at", "completed_at", "no_show_at", "cancelled_at", "cancellation_reason", "status_note",
+            "previous_visit", "booking_id", "booking_tracking_code", "created_at", "updated_at",
+        ]
+        read_only_fields = fields
+
+    def get_scheduled_date(self, obj):
+        return obj.scheduled_at.strftime("%Y-%m-%d") if obj.scheduled_at else None
+
+    def get_scheduled_time(self, obj):
+        return obj.scheduled_at.strftime("%H:%M") if obj.scheduled_at else None
+
+    def get_booking_id(self, obj):
+        return str(obj.booking_request_id) if obj.booking_request_id else None
+
+    def get_booking_tracking_code(self, obj):
+        return obj.booking_request.tracking_code if obj.booking_request_id else None

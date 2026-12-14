@@ -64,4 +64,8 @@ urlpatterns = [
     path("invoices/<int:invoice_id>/export", views.InvoiceExportView.as_view()),
     path("audit-log", views.AuditLogListView.as_view()),
     path("reports/revenue", views.RevenueReportView.as_view()),
+    path("visits", views.VisitListView.as_view()),
+    path("visits/overdue", views.VisitOverdueView.as_view()),
+    path("visits/walk-in", views.VisitWalkInView.as_view()),
+    path("visits/<int:visit_id>/action", views.VisitActionView.as_view()),
 ]

@@ -378,3 +378,118 @@ class VisitIntegrationTests(TestCase):
         self.assertTrue({"visit_date", "checked_in", "visit_id"} <= set(r.json()))
         self.assertTrue(r.json()["checked_in"])
         self.assertEqual(ClinicVisit.objects.get(id=r.json()["visit_id"]).status, "checked_in")
+
+
+class VisitApiTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.doctor = User.objects.create_user("doc@test.local", "x", full_name="Doc", role="doctor")
+        self.secretary = User.objects.create_user("sec@test.local", "x", full_name="Sec", role="secretary")
+        self.p1 = make_patient(1, phone="07701111111")
+        self.p2 = make_patient(2, phone="07702222222")
+        self.p3 = make_patient(3, phone="07703333333")
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _action(self, visit, user=None, **body):
+        if user:
+            self.client.force_authenticate(user)
+        return self.client.post(f"/api/visits/{visit.id}/action", body, format="json")
+
+    def test_list_today_summary_counts(self):
+        from .visits import check_in, register_walk_in, schedule_visit
+        schedule_visit(self.p1, wall(hours=1), by=self.secretary)               # confirmed today
+        schedule_visit(self.p2, wall(minutes=-5), by=self.secretary)
+        check_in(self.p2, by=self.secretary)                                    # attended (waiting)
+        register_walk_in(self.p3, by=self.secretary)                            # walk-in attended
+        ClinicVisit.objects.create(patient=self.p3, status="confirmed", scheduled_at=wall(days=10))  # not today
+        r = self.client.get("/api/visits", {"period": "today"})
+        self.assertEqual(r.status_code, 200, r.content)
+        s = r.json()["summary"]
+        self.assertEqual((s["total"], s["confirmed"], s["attended"], s["waiting"]), (3, 1, 2, 2))
+        self.assertEqual(len(r.json()["results"]), 3)
+        row = next(x for x in r.json()["results"] if x["patient_id"] == self.p1.id)
+        self.assertEqual(row["patient_file_number"], "T-1")
+        self.assertEqual(row["status_label"], "مؤكد")
+
+    def test_list_search_by_phone_and_file_number(self):
+        from .visits import schedule_visit
+        schedule_visit(self.p1, wall(hours=1), by=self.secretary)
+        schedule_visit(self.p2, wall(hours=2), by=self.secretary)
+        for q, expected in [("07702222222", self.p2.id), ("T-1", self.p1.id), ("Pat 2", self.p2.id)]:
+            rows = self.client.get("/api/visits", {"period": "today", "q": q}).json()["results"]
+            self.assertEqual([x["patient_id"] for x in rows], [expected], q)
+
+    def test_list_status_filter_keeps_summary(self):
+        from .visits import register_walk_in, schedule_visit
+        schedule_visit(self.p1, wall(hours=1), by=self.secretary)
+        register_walk_in(self.p2, by=self.secretary)
+        body = self.client.get("/api/visits", {"period": "today", "status": "checked_in"}).json()
+        self.assertEqual([x["patient_id"] for x in body["results"]], [self.p2.id])
+        self.assertEqual(body["summary"]["total"], 2)
+
+    def test_action_endpoint_check_in_then_doctor_completes(self):
+        from .visits import schedule_visit
+        v = schedule_visit(self.p1, wall(), by=self.secretary)
+        r = self._action(v, action="check_in")
+        self.assertEqual((r.status_code, r.json()["status"]), (200, "checked_in"))
+        r = self._action(v, self.doctor, action="start")
+        self.assertEqual(r.json()["status"], "in_progress")
+        r = self._action(v, self.doctor, action="complete")
+        self.assertEqual(r.json()["status"], "completed")
+
+    def test_secretary_cannot_complete_via_api(self):
+        from .visits import register_walk_in
+        v = register_walk_in(self.p1, by=self.secretary)
+        self.assertEqual(self._action(v, action="complete").status_code, 403)
+
+    def test_patient_role_gets_403(self):
+        from .visits import register_walk_in
+        v = register_walk_in(self.p1, by=self.secretary)
+        self.client.force_authenticate(self.p1.user)
+        self.assertEqual(self.client.get("/api/visits").status_code, 403)
+        self.assertEqual(self.client.post(f"/api/visits/{v.id}/action", {"action": "complete"}, format="json").status_code, 403)
+        self.assertEqual(self.client.post("/api/visits/walk-in", {"patient_id": self.p2.id}, format="json").status_code, 403)
+
+    def test_overdue_lists_past_unresolved_only(self):
+        late = ClinicVisit.objects.create(patient=self.p1, status="confirmed", scheduled_at=wall(hours=-2))
+        ClinicVisit.objects.create(patient=self.p2, status="confirmed", scheduled_at=wall(minutes=-10))  # within grace
+        review = ClinicVisit.objects.create(patient=self.p3, status="needs_review", scheduled_at=wall(days=-3))
+        ClinicVisit.objects.create(patient=self.p3, status="needs_review", source="historical", scheduled_at=wall(days=-30))
+        ids = [x["id"] for x in self.client.get("/api/visits/overdue").json()]
+        self.assertEqual(sorted(ids), sorted([late.id, review.id]))
+
+    def test_walk_in_endpoint(self):
+        r = self.client.post("/api/visits/walk-in", {"patient_id": self.p1.id, "visit_type": "clinic"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()["status"], r.json()["source"]), ("checked_in", "walk_in"))
+        r = self.client.post("/api/visits/walk-in", {"patient_id": self.p1.id}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_no_show_cancel_and_reschedule_actions(self):
+        from .visits import schedule_visit
+        v = schedule_visit(self.p1, wall(hours=-2), by=self.secretary)
+        self.assertEqual(self._action(v, action="no_show").json()["status"], "no_show")
+        r = self._action(v, action="correct", status="checked_in", reason="وصل متأخراً")
+        self.assertEqual((r.status_code, r.json()["status"]), (200, "checked_in"))
+        v2 = schedule_visit(self.p2, wall(days=1), by=self.secretary)
+        from booking.services import baghdad_today
+        day = (baghdad_today() + timedelta(days=3)).isoformat()
+        r = self._action(v2, action="reschedule", scheduled_date=day, scheduled_time="09:30")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["status"], r.json()["scheduled_date"], r.json()["scheduled_time"]), ("confirmed", day, "09:30"))
+        v2.refresh_from_db()
+        self.assertEqual(v2.status, "rescheduled")
+        r = self._action(ClinicVisit.objects.get(patient=self.p2, status="confirmed"), action="cancel", reason="اعتذار")
+        self.assertEqual(r.json()["status"], "cancelled")
+
+    def test_reschedule_of_booking_visit_redirects_to_booking_page(self):
+        from booking.models import BookingRequest
+        from .visits import schedule_visit
+        req = BookingRequest.objects.create(
+            idempotency_key="kx", full_name="x", age=30, phone="+9647700000001", governorate="بغداد", area="x",
+            requested_date=date.today(), visit_type="clinic", payment_status="not_required", patient=self.p1)
+        v = schedule_visit(self.p1, wall(days=1), by=self.secretary, source="website", booking_request=req)
+        r = self._action(v, action="reschedule", scheduled_date=date.today().isoformat(), scheduled_time="10:00")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["booking_id"], str(req.id))

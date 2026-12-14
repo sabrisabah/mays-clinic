@@ -1,11 +1,11 @@
 import io
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 from django.conf import settings
 from django.core import signing
 from django.db import IntegrityError, transaction
-from django.db.models import Q, ProtectedError
+from django.db.models import Count, F, Q, ProtectedError
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -15,6 +15,7 @@ from rest_framework.exceptions import PermissionDenied, NotFound, ValidationErro
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .visit_time import wallclock_now
+from . import visits as visits_service
 from .visits import check_in, schedule_visit
 from rest_framework import status
 
@@ -25,7 +26,7 @@ from .models import (
     Food, Meal, MealItem,
     Service, ServiceVariant, Invoice, InvoiceItem, AuditLogEntry, NutritionAIRequestLog,
     NutritionAISettings,
-    Treatment, TreatmentRecord,
+    Treatment, TreatmentRecord, ClinicVisit,
 )
 from .permissions import IsDoctor, IsClinicStaff, IsSecretary
 from .export import build_patient_workbook, build_invoice_workbook
@@ -2663,3 +2664,149 @@ class PatientExportView(APIView):
         )
         response["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
         return response
+
+
+# ---------------- VISITS (attendance) ----------------
+# Staff-only. All writes go through clinic/visits.py, which enforces the
+# per-role rules (secretary vs doctor) server-side.
+
+def _visit_window(params):
+    """(date_from, date_to) from ?period= or ?date_from=&date_to= (Baghdad days)."""
+    from .visit_time import PERIODS, period_dates
+    period = params.get("period")
+    if params.get("date_from") or params.get("date_to"):
+        try:
+            d_from = date.fromisoformat(params.get("date_from") or params.get("date_to"))
+            d_to = date.fromisoformat(params.get("date_to") or params.get("date_from"))
+        except ValueError:
+            raise ValidationError({"detail": "صيغة التاريخ غير صحيحة (YYYY-MM-DD)"})
+        if d_to < d_from:
+            d_from, d_to = d_to, d_from
+        return d_from, d_to
+    if period and period not in PERIODS:
+        raise ValidationError({"detail": "فترة غير معروفة"})
+    return period_dates(period or "today")
+
+
+class VisitListView(APIView):
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def get(self, request):
+        from .visit_time import event_bounds, scheduled_bounds
+        d_from, d_to = _visit_window(request.query_params)
+        s_lo, s_hi = scheduled_bounds(d_from, d_to)
+        e_lo, e_hi = event_bounds(d_from, d_to)
+        qs = (ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by")
+              .filter(Q(scheduled_at__gte=s_lo, scheduled_at__lt=s_hi)
+                      | Q(scheduled_at__isnull=True, checked_in_at__gte=e_lo, checked_in_at__lt=e_hi))
+              .exclude(status=ClinicVisit.RESCHEDULED))
+        visit_type = request.query_params.get("visit_type")
+        if visit_type:
+            qs = qs.filter(visit_type=visit_type)
+        q = (request.query_params.get("q") or "").strip()
+        if q:
+            qs = qs.filter(Q(patient__user__full_name__icontains=q) | Q(patient__file_number__icontains=q)
+                           | Q(patient__user__phone__icontains=q))
+
+        counts = {row["status"]: row["n"] for row in qs.values("status").annotate(n=Count("id"))}
+        summary = {
+            "total": sum(counts.values()),
+            "confirmed": counts.get(ClinicVisit.CONFIRMED, 0),
+            "attended": sum(counts.get(s, 0) for s in ClinicVisit.ATTENDED),
+            "waiting": counts.get(ClinicVisit.CHECKED_IN, 0),
+            "in_progress": counts.get(ClinicVisit.IN_PROGRESS, 0),
+            "completed": counts.get(ClinicVisit.COMPLETED, 0),
+            "no_show": counts.get(ClinicVisit.NO_SHOW, 0),
+            "cancelled": counts.get(ClinicVisit.CANCELLED, 0),
+            "needs_review": counts.get(ClinicVisit.NEEDS_REVIEW, 0),
+        }
+        status_filter = request.query_params.get("status")
+        if status_filter:
+            qs = qs.filter(status__in=status_filter.split(","))
+        qs = qs.order_by(F("scheduled_at").asc(nulls_last=True), "checked_in_at", "id")
+        return Response({
+            "date_from": d_from, "date_to": d_to, "summary": summary,
+            "results": sz.ClinicVisitSerializer(qs, many=True).data,
+        })
+
+
+class VisitOverdueView(APIView):
+    """Appointments whose time (+ grace) passed with no attendance decision,
+    plus visits flagged needs_review by a rebooking (historical imports
+    are reviewed separately)."""
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def get(self, request):
+        from booking.models import BookingSettings
+        from .visit_time import wallclock_now
+        cutoff = wallclock_now() - timedelta(minutes=BookingSettings.load().no_show_grace_minutes)
+        qs = (ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by")
+              .filter(Q(status=ClinicVisit.CONFIRMED, scheduled_at__lt=cutoff)
+                      | (Q(status=ClinicVisit.NEEDS_REVIEW) & ~Q(source=ClinicVisit.SOURCE_HISTORICAL)))
+              .order_by("scheduled_at"))
+        return Response(sz.ClinicVisitSerializer(qs, many=True).data)
+
+
+class VisitWalkInView(APIView):
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def post(self, request):
+        try:
+            patient = Patient.objects.get(id=int(request.data.get("patient_id")))
+        except (Patient.DoesNotExist, TypeError, ValueError):
+            raise ValidationError({"detail": "المريض غير موجود"})
+        visit_type = request.data.get("visit_type") or ClinicVisit.TYPE_CLINIC
+        if visit_type not in (ClinicVisit.TYPE_CLINIC, ClinicVisit.TYPE_ONLINE):
+            raise ValidationError({"detail": "نوع الزيارة غير صحيح"})
+        visit = visits_service.register_walk_in(patient, by=request.user, visit_type=visit_type)
+        return Response(sz.ClinicVisitSerializer(visit).data, status=status.HTTP_201_CREATED)
+
+
+class VisitActionView(APIView):
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def post(self, request, visit_id):
+        try:
+            visit = ClinicVisit.objects.select_related("patient").get(id=visit_id)
+        except ClinicVisit.DoesNotExist:
+            raise NotFound("الزيارة غير موجودة")
+        action = request.data.get("action")
+        reason = str(request.data.get("reason", "") or "")
+        user = request.user
+        if action == "check_in":
+            visit = visits_service.check_in(visit.patient, by=user, visit_id=visit.id)
+        elif action == "no_show":
+            visit = visits_service.mark_no_show(visit, by=user)
+        elif action == "cancel":
+            if visit.booking_request_id and visit.status == ClinicVisit.CONFIRMED:
+                raise ValidationError({"detail": "هذا الموعد من حجز إلكتروني — ألغيه من صفحة الحجز حتى يُحدَّث الطلب أيضاً",
+                                       "booking_id": str(visit.booking_request_id)})
+            visit = visits_service.cancel_visit(visit, by=user, reason=reason)
+        elif action == "start":
+            visit = visits_service.start_visit(visit, by=user)
+        elif action == "complete":
+            visit = visits_service.complete_visit(visit, by=user)
+        elif action == "correct":
+            visit = visits_service.correct_status(visit, request.data.get("status"), by=user, reason=reason)
+        elif action == "reschedule":
+            visit = self._reschedule(request, visit)
+        else:
+            raise ValidationError({"detail": "إجراء غير معروف"})
+        visit.refresh_from_db()
+        return Response(sz.ClinicVisitSerializer(visit).data)
+
+    @staticmethod
+    def _reschedule(request, visit):
+        from booking.services import clinic_datetime
+        if visit.booking_request_id:
+            raise ValidationError({"detail": "هذا الموعد من حجز إلكتروني — أجّليه من صفحة الحجز حتى يُحدَّث الطلب أيضاً",
+                                   "booking_id": str(visit.booking_request_id)})
+        if visit.status not in (ClinicVisit.CONFIRMED, ClinicVisit.NEEDS_REVIEW, ClinicVisit.NO_SHOW):
+            raise ValidationError({"detail": "التأجيل متاح للمواعيد القائمة فقط"})
+        try:
+            d = date.fromisoformat(str(request.data.get("scheduled_date")))
+            t = datetime.strptime(str(request.data.get("scheduled_time") or "00:00"), "%H:%M").time()
+        except ValueError:
+            raise ValidationError({"detail": "التاريخ أو الوقت غير صحيح"})
+        visit_type = visit.visit_type if visit.visit_type != ClinicVisit.TYPE_UNKNOWN else ClinicVisit.TYPE_CLINIC
+        return visits_service.schedule_visit(visit.patient, clinic_datetime(d, t), by=request.user, visit_type=visit_type)
