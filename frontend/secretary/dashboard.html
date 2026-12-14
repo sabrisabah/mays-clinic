@@ -20,6 +20,9 @@
   .actions-cell { display: flex; flex-wrap: nowrap; gap: 6px; white-space: nowrap; }
   .actions-cell .btn { padding: 6px 9px; font-size: .78rem; }
   #tableWrap { overflow-x: auto; }
+  .vb-filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .vb-filters select, .vb-filters input { padding:7px 9px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:.82rem; }
+  .vb-filters #vbSearch { flex:1; min-width:180px; }
 </style>
 </head>
 <body>
@@ -45,6 +48,66 @@
       </div>
     </div>
 
+    <!-- Attendance board: reads ClinicVisit (/api/visits), independent of
+         the general patient list further down. -->
+    <div class="card" id="visitBoardCard">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <h3 style="margin:0;">📋 مواعيد اليوم والحضور</h3>
+        <span class="vb-sub" id="vbUpdated"></span>
+      </div>
+      <div id="vbCards" style="margin-top:12px;"></div>
+      <div class="vb-filters">
+        <select id="vbPeriod">
+          <option value="today">اليوم</option>
+          <option value="week">الأسبوع الحالي</option>
+          <option value="month">الشهر الحالي</option>
+          <option value="year">السنة الحالية</option>
+          <option value="custom">فترة مخصصة</option>
+        </select>
+        <input type="date" id="vbFrom" style="display:none;">
+        <input type="date" id="vbTo" style="display:none;">
+        <select id="vbStatus">
+          <option value="">كل الحالات</option>
+          <option value="confirmed">مؤكد (لم يصل بعد)</option>
+          <option value="checked_in,in_progress,completed">حضروا</option>
+          <option value="checked_in">بانتظار المعاينة</option>
+          <option value="in_progress">قيد المعاينة</option>
+          <option value="completed">مكتملة</option>
+          <option value="no_show">لم يحضر</option>
+          <option value="cancelled">ملغى</option>
+          <option value="needs_review">يحتاج مراجعة</option>
+        </select>
+        <select id="vbType">
+          <option value="">كل الأنواع</option>
+          <option value="clinic">زيارة العيادة</option>
+          <option value="online">أونلاين</option>
+        </select>
+        <input type="text" id="vbSearch" placeholder="اسم المريض أو رقم الملف أو الهاتف">
+        <button class="btn small secondary" id="vbSearchBtn">بحث</button>
+      </div>
+      <p class="vb-sub" style="margin:4px 0 10px;">فلترة حالة الدفع ستُضاف بعد ربط الفواتير بالزيارات.</p>
+      <div id="vbTable"></div>
+    </div>
+
+    <div class="card" id="overdueCard">
+      <h3>⏰ مواعيد متأخرة لم تُحسم</h3>
+      <p class="vb-sub" style="margin:0 0 10px;">مواعيد مضى وقتها (مع مدة السماح) ولم يُسجَّل للمريض «وصل» أو «لم يحضر»، ومواعيد تحتاج مراجعة.</p>
+      <div id="vbOverdue"></div>
+    </div>
+
+    <div class="card">
+      <h3>🚶 تسجيل زيارة بدون حجز</h3>
+      <div class="search-row">
+        <input type="text" id="walkInSearch" placeholder="ابحث عن المريض بالاسم، رقم الملف أو الهاتف...">
+        <select id="walkInType" style="max-width:160px;">
+          <option value="clinic">زيارة العيادة</option>
+          <option value="online">أونلاين</option>
+        </select>
+        <button class="btn secondary" id="walkInSearchBtn">بحث</button>
+      </div>
+      <div id="walkInResults"></div>
+    </div>
+
     <div class="card">
       <h3>🔹 متابعة المراجعين — المواعيد القادمة</h3>
       <p style="color:var(--muted); font-size:.8rem; margin:0 0 10px;">
@@ -67,6 +130,7 @@
 
 <script src="../js/api.js"></script>
 <script src="../js/booking-notify.js"></script>
+<script src="../js/visits.js"></script>
 <script>
 if (!requireRole("secretary")) { throw new Error("redirect"); }
 refreshUserChip("userChip", Auth.getName());
@@ -214,6 +278,107 @@ document.getElementById("searchBox").addEventListener("keydown", (e) => { if (e.
 load();
 // Refresh periodically so the "hasn't arrived" alert reflects the current time.
 setInterval(load, 60000);
+</script>
+<script>
+// ---- Attendance board (ClinicVisit) ----
+(function attendanceBoard() {
+  const $ = (id) => document.getElementById(id);
+  let grace = 30;
+
+  function filters() {
+    return {
+      period: $("vbPeriod").value, date_from: $("vbFrom").value, date_to: $("vbTo").value,
+      status: $("vbStatus").value, visit_type: $("vbType").value, q: $("vbSearch").value,
+    };
+  }
+
+  async function refreshBoard() {
+    try {
+      const f = filters();
+      if (f.period === "custom" && !f.date_from && !f.date_to) return;
+      const data = await apiFetch(`/api/visits${VisitBoard.queryFor(f)}`);
+      grace = data.grace_minutes ?? grace;
+      $("vbCards").innerHTML = VisitBoard.cardsHtml(data.summary);
+      VisitBoard.render($("vbTable"), data.results, {
+        role: "secretary", grace, onChanged: refreshAll,
+        emptyText: "لا توجد مواعيد ضمن هذه الفلترة.",
+      });
+      $("vbUpdated").textContent = "آخر تحديث: " + VisitBoard.fmtInstant(new Date().toISOString());
+    } catch (err) {
+      $("vbTable").innerHTML = `<div class="msg error">${VisitBoard.escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function refreshOverdue() {
+    try {
+      const rows = await apiFetch("/api/visits/overdue");
+      VisitBoard.render($("vbOverdue"), rows, {
+        role: "secretary", grace, onChanged: refreshAll, emptyText: "لا توجد مواعيد متأخرة 👍",
+      });
+    } catch (err) {
+      $("vbOverdue").innerHTML = `<div class="msg error">${VisitBoard.escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function refreshAll() {
+    await refreshBoard();
+    await refreshOverdue();
+    if (typeof load === "function") load(); // keep the older patient list's arrival badges in sync
+  }
+
+  async function searchWalkIn() {
+    const q = $("walkInSearch").value.trim();
+    const wrap = $("walkInResults");
+    if (!q) { wrap.innerHTML = ""; return; }
+    try {
+      const patients = await apiFetch(`/api/patients?search=${encodeURIComponent(q)}`);
+      if (!patients.length) { wrap.innerHTML = `<div class="empty-state">لا يوجد مريض بهذا البحث — سجّليه أولاً من «تسجيل مريض جديد».</div>`; return; }
+      const esc = VisitBoard.escapeHtml;
+      wrap.innerHTML = `<table><thead><tr><th>رقم الملف</th><th>الاسم</th><th>الهاتف</th><th></th></tr></thead><tbody>${
+        patients.slice(0, 10).map((p) => `<tr>
+          <td>${esc(p.file_number)}</td><td>${esc(p.full_name)}</td><td>${esc(p.phone || "-")}</td>
+          <td><button type="button" class="btn small" data-walkin="${p.patient_id}">تسجيل الحضور الآن</button></td>
+        </tr>`).join("")}</tbody></table>`;
+    } catch (err) {
+      wrap.innerHTML = `<div class="msg error">${VisitBoard.escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  $("walkInResults").addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-walkin]");
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      await apiFetch("/api/visits/walk-in", {
+        method: "POST",
+        body: JSON.stringify({ patient_id: Number(btn.dataset.walkin), visit_type: $("walkInType").value }),
+      });
+      $("walkInResults").innerHTML = `<div class="msg success" style="display:block;">تم تسجيل حضور المريض ✅</div>`;
+      $("walkInSearch").value = "";
+      refreshAll();
+    } catch (err) {
+      await VisitBoard.ask({ title: "تعذّر تسجيل الزيارة", message: err.message, okLabel: "حسناً" });
+      btn.disabled = false;
+    }
+  });
+
+  $("vbPeriod").addEventListener("change", () => {
+    const custom = $("vbPeriod").value === "custom";
+    $("vbFrom").style.display = $("vbTo").style.display = custom ? "" : "none";
+    refreshBoard();
+  });
+  ["vbFrom", "vbTo", "vbStatus", "vbType"].forEach((id) => $(id).addEventListener("change", refreshBoard));
+  $("vbSearchBtn").addEventListener("click", refreshBoard);
+  $("vbSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") refreshBoard(); });
+  $("walkInSearchBtn").addEventListener("click", searchWalkIn);
+  $("walkInSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") searchWalkIn(); });
+
+  VisitBoard.injectStyle(document);
+  refreshBoard();
+  refreshOverdue();
+  // Light polling while the page is open — no websockets needed.
+  setInterval(() => { refreshBoard(); refreshOverdue(); }, 60000);
+})();
 </script>
 </body>
 </html>

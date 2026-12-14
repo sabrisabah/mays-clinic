@@ -592,3 +592,15 @@ class VisitQueueTests(TestCase):
     def test_queue_patient_forbidden(self):
         self.client.force_authenticate(self.p[0].user)
         self.assertEqual(self.client.get("/api/visits/queue").status_code, 403)
+
+
+class VisitListGraceTests(TestCase):
+    def test_list_reports_grace_minutes(self):
+        from rest_framework.test import APIClient
+        from booking.models import BookingSettings
+        s = BookingSettings.load()
+        s.no_show_grace_minutes = 45
+        s.save()
+        c = APIClient()
+        c.force_authenticate(User.objects.create_user("sec@test.local", "x", full_name="Sec", role="secretary"))
+        self.assertEqual(c.get("/api/visits").json()["grace_minutes"], 45)

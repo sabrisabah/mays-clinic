@@ -2724,8 +2724,10 @@ class VisitListView(APIView):
         if status_filter:
             qs = qs.filter(status__in=status_filter.split(","))
         qs = qs.order_by(F("scheduled_at").asc(nulls_last=True), "checked_in_at", "id")
+        from booking.models import BookingSettings
         return Response({
             "date_from": d_from, "date_to": d_to, "summary": summary,
+            "grace_minutes": BookingSettings.load().no_show_grace_minutes,
             "results": sz.ClinicVisitSerializer(qs, many=True).data,
         })
 
