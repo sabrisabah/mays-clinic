@@ -9,6 +9,11 @@
   .actions-cell { display: flex; flex-wrap: nowrap; gap: 6px; white-space: nowrap; }
   .actions-cell .btn { padding: 6px 9px; font-size: .78rem; }
   #tableWrap { overflow-x: auto; }
+  .queue-cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px; margin-top:12px; }
+  .queue-cols h4 { margin:0 0 8px; }
+  .q-item { border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:8px; background:#fff; }
+  .q-item .q-name { font-weight:700; }
+  .q-item .vb-actions { margin-top:8px; }
 </style>
 </head>
 <body>
@@ -32,6 +37,21 @@
       <a href="../reminders/index.html" class="btn small secondary">📨 تذكيرات WhatsApp</a>
     </div>
 
+    <!-- Patient queue from ClinicVisit (/api/visits/queue). Opening a
+         patient's file never counts as attendance — only the secretary's
+         check-in (or a doctor's explicit action) does. -->
+    <div class="card">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <h2 style="margin:0;">🩺 طابور المرضى</h2>
+        <span class="vb-sub" id="queueUpdated"></span>
+      </div>
+      <div class="queue-cols">
+        <div><h4>بانتظار المعاينة <span class="badge orange" id="qWaitingCount">0</span></h4><div id="qWaiting"></div></div>
+        <div><h4>قيد المعاينة <span class="badge orange" id="qInProgressCount">0</span></h4><div id="qInProgress"></div></div>
+        <div><h4>مكتملة اليوم <span class="badge green" id="qCompletedCount">0</span></h4><div id="qCompleted"></div></div>
+      </div>
+    </div>
+
     <div class="card">
       <h2>قائمة المراجعين</h2>
       <div class="search-row">
@@ -47,6 +67,7 @@
 
 <script src="../js/api.js"></script>
 <script src="../js/booking-notify.js"></script>
+<script src="../js/visits.js"></script>
 <script>
 if (!requireRole("doctor")) { throw new Error("redirect"); }
 refreshUserChip("userChip", "د. " + Auth.getName());
@@ -107,6 +128,75 @@ function bmiClassOf(bmi) {
 }
 document.getElementById("searchBox").addEventListener("keydown", (e) => { if (e.key === "Enter") load(); });
 load();
+</script>
+<script>
+// ---- Doctor patient queue (ClinicVisit) ----
+(function patientQueue() {
+  const $ = (id) => document.getElementById(id);
+  const esc = VisitBoard.escapeHtml;
+  const QUEUE_ACTIONS = ["start", "complete", "open_file"];
+  const byId = new Map();
+
+  function itemHtml(v) {
+    const acts = VisitBoard.actionsFor(v, "doctor", VisitBoard.wallNowMs(), 30).filter((a) => QUEUE_ACTIONS.includes(a));
+    const buttons = acts.map((a) => a === "open_file"
+      ? `<a class="btn small secondary" href="patient.html?id=${v.patient_id}">${VisitBoard.ACTION_LABELS[a]}</a>`
+      : `<button type="button" class="btn small" data-act="${a}" data-vid="${v.id}">${VisitBoard.ACTION_LABELS[a]}</button>`).join("");
+    const times = [
+      v.checked_in_at ? `وصل ${VisitBoard.fmtInstant(v.checked_in_at)}` : "",
+      v.started_at ? `بدأت ${VisitBoard.fmtInstant(v.started_at)}` : "",
+      v.completed_at ? `انتهت ${VisitBoard.fmtInstant(v.completed_at)}` : "",
+    ].filter(Boolean).join(" · ");
+    return `<div class="q-item">
+      <div class="q-name">${esc(v.patient_name)}</div>
+      <div class="vb-sub">${esc(v.patient_file_number)} · ${esc(v.visit_type_label)}${v.scheduled_time ? ` · موعد ${esc(v.scheduled_time)}` : " · بدون حجز"}</div>
+      <div class="vb-sub">${times}</div>
+      ${buttons ? `<div class="vb-actions">${buttons}</div>` : ""}
+    </div>`;
+  }
+
+  function fill(listId, countId, visits, empty) {
+    visits.forEach((v) => byId.set(String(v.id), v));
+    $(countId).textContent = visits.length;
+    $(listId).innerHTML = visits.length ? visits.map(itemHtml).join("") : `<div class="empty-state">${esc(empty)}</div>`;
+  }
+
+  async function refreshQueue() {
+    try {
+      const q = await apiFetch("/api/visits/queue");
+      byId.clear();
+      fill("qWaiting", "qWaitingCount", q.waiting, "لا يوجد مرضى بالانتظار");
+      fill("qInProgress", "qInProgressCount", q.in_progress, "لا توجد معاينة جارية");
+      fill("qCompleted", "qCompletedCount", q.completed, "لا توجد زيارات مكتملة اليوم بعد");
+      $("queueUpdated").textContent = "آخر تحديث: " + VisitBoard.fmtInstant(new Date().toISOString());
+    } catch (err) {
+      $("qWaiting").innerHTML = `<div class="msg error">${esc(err.message)}</div>`;
+    }
+  }
+
+  document.querySelector(".queue-cols").addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    const v = byId.get(btn.dataset.vid);
+    if (!v) return;
+    if (btn.dataset.act === "complete") {
+      const ok = await VisitBoard.ask({ title: "إنهاء الزيارة", message: `إنهاء زيارة ${v.patient_name}؟` });
+      if (!ok) return;
+    }
+    btn.disabled = true;
+    try {
+      await apiFetch(`/api/visits/${v.id}/action`, { method: "POST", body: JSON.stringify({ action: btn.dataset.act }) });
+      refreshQueue();
+    } catch (err) {
+      await VisitBoard.ask({ title: "تعذّر تنفيذ الإجراء", message: err.message, okLabel: "حسناً" });
+      btn.disabled = false;
+    }
+  });
+
+  VisitBoard.injectStyle(document);
+  refreshQueue();
+  setInterval(refreshQueue, 60000);
+})();
 </script>
 </body>
 </html>
