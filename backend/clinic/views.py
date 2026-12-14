@@ -1,5 +1,6 @@
 import io
 import time
+import uuid
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 from django.conf import settings
@@ -26,7 +27,7 @@ from .models import (
     Food, Meal, MealItem,
     Service, ServiceVariant, Invoice, InvoiceItem, AuditLogEntry, NutritionAIRequestLog,
     NutritionAISettings,
-    Treatment, TreatmentRecord, ClinicVisit,
+    Treatment, TreatmentRecord, ClinicVisit, PaymentTransaction,
 )
 from .permissions import IsDoctor, IsClinicStaff, IsSecretary
 from .export import build_patient_workbook, build_invoice_workbook
@@ -2403,24 +2404,35 @@ class InvoiceActionView(APIView):
                 amount_paid = float(request.data.get("amount_paid", 0) or 0)
             except (TypeError, ValueError):
                 raise ValidationError({"amount_paid": "قيمة غير صالحة"})
-            total_due = invoice.total_due()
+            idempotency_key = str(request.data.get("idempotency_key") or "").strip()[:64] or uuid.uuid4().hex
+            with transaction.atomic():
+                invoice = Invoice.objects.select_for_update().get(id=invoice.id)
+                # Same submit again (double click / network retry): already counted.
+                if not PaymentTransaction.objects.filter(idempotency_key=idempotency_key).exists():
+                    total_due = invoice.total_due()
 
-            # The form always offers "the remaining balance" as the amount
-            # to collect right now (see remaining_due), so this has to add
-            # to what's already been received, not replace it — otherwise
-            # topping up a partially-paid invoice would erase the record of
-            # whatever was collected earlier.
-            invoice.payment_method = payment_method
-            invoice.amount_paid = (invoice.amount_paid or 0) + amount_paid
-            if invoice.amount_paid >= total_due:
-                invoice.payment_status = Invoice.PAID
-                invoice.is_locked = True
-            elif invoice.amount_paid > 0:
-                invoice.payment_status = Invoice.PARTIAL
-            else:
-                invoice.payment_status = Invoice.UNPAID
-            invoice.save(update_fields=["payment_method", "amount_paid", "payment_status", "is_locked"])
-            log_action(request.user, "payment_recorded", invoice=invoice, detail=f"{amount_paid} د.ع عبر {payment_method}")
+                    # The form always offers "the remaining balance" as the amount
+                    # to collect right now (see remaining_due), so this has to add
+                    # to what's already been received, not replace it — otherwise
+                    # topping up a partially-paid invoice would erase the record of
+                    # whatever was collected earlier.
+                    invoice.payment_method = payment_method
+                    invoice.amount_paid = (invoice.amount_paid or 0) + amount_paid
+                    if invoice.amount_paid >= total_due:
+                        invoice.payment_status = Invoice.PAID
+                        invoice.is_locked = True
+                    elif invoice.amount_paid > 0:
+                        invoice.payment_status = Invoice.PARTIAL
+                    else:
+                        invoice.payment_status = Invoice.UNPAID
+                    invoice.save(update_fields=["payment_method", "amount_paid", "payment_status", "is_locked"])
+                    if amount_paid > 0:
+                        # Dated ledger row — the source of "collected revenue".
+                        PaymentTransaction.objects.create(
+                            invoice=invoice, amount=amount_paid, transaction_type=PaymentTransaction.PAYMENT,
+                            payment_method=payment_method, recorded_by=request.user, idempotency_key=idempotency_key,
+                        )
+                    log_action(request.user, "payment_recorded", invoice=invoice, detail=f"{amount_paid} د.ع عبر {payment_method}")
 
         elif action == "cancel":
             if request.user.role != "doctor":
@@ -2443,10 +2455,20 @@ class InvoiceActionView(APIView):
             reason = (request.data.get("reason") or "").strip()
             if not reason:
                 raise ValidationError({"reason": "استرداد الفاتورة يتطلب توثيق السبب"})
-            invoice.payment_status = Invoice.REFUNDED
-            invoice.cancel_refund_reason = reason
-            invoice.save(update_fields=["payment_status", "cancel_refund_reason"])
-            log_action(request.user, "invoice_refunded", invoice=invoice, detail=reason)
+            with transaction.atomic():
+                invoice = Invoice.objects.select_for_update().get(id=invoice.id)
+                if invoice.amount_paid and invoice.amount_paid > 0:
+                    # The refund pays back what was collected; amount_paid itself
+                    # stays as-is (existing screens/reports rely on it).
+                    PaymentTransaction.objects.create(
+                        invoice=invoice, amount=invoice.amount_paid, transaction_type=PaymentTransaction.REFUND,
+                        payment_method=invoice.payment_method, recorded_by=request.user,
+                        idempotency_key=f"refund-{invoice.id}", note=reason[:255],
+                    )
+                invoice.payment_status = Invoice.REFUNDED
+                invoice.cancel_refund_reason = reason
+                invoice.save(update_fields=["payment_status", "cancel_refund_reason"])
+                log_action(request.user, "invoice_refunded", invoice=invoice, detail=reason)
 
         elif action == "add_free_followup":
             _check_invoice_editable(request, invoice)
