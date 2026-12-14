@@ -900,6 +900,9 @@ class Invoice(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     whatsapp_sent_at = models.DateTimeField(null=True, blank=True, help_text="آخر مرة أُرسلت فيها الفاتورة إلكترونياً عبر واتساب")
+    # Optional: the visit this invoice bills. Standalone invoices (some
+    # services/treatments) leave it empty. Must be the same patient.
+    visit = models.ForeignKey("ClinicVisit", null=True, blank=True, on_delete=models.SET_NULL, related_name="invoices")
 
     class Meta:
         ordering = ["-created_at"]
@@ -1193,3 +1196,31 @@ class ClinicVisit(models.Model):
 
     def __str__(self):
         return f"{self.patient.file_number} - {self.get_status_display()}"
+
+
+class PaymentTransaction(models.Model):
+    """One payment received or refund paid out, with its own date — the
+    ledger "collected revenue" is computed from. Invoice.amount_paid stays
+    the cumulative figure the rest of the system uses; rows only exist for
+    payments recorded after this ledger was introduced (no invented dates).
+    Append-only: never edited or deleted through the API."""
+    PAYMENT, REFUND = "payment", "refund"
+    TYPE_CHOICES = [(PAYMENT, "دفعة"), (REFUND, "استرداد")]
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="transactions")
+    amount = models.FloatField()
+    transaction_type = models.CharField(max_length=10, choices=TYPE_CHOICES)
+    payment_method = models.CharField(max_length=20, blank=True, default="")
+    transaction_at = models.DateTimeField(default=timezone.now, db_index=True)
+    recorded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # A retried / double-clicked payment submit with the same key is recorded once.
+    idempotency_key = models.CharField(max_length=64, unique=True)
+    note = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["-transaction_at"]
+        verbose_name = "عملية دفع"
+        verbose_name_plural = "سجل عمليات الدفع"
+
+    def __str__(self):
+        return f"{self.get_transaction_type_display()} {self.amount} — فاتورة #{self.invoice.invoice_number}"
