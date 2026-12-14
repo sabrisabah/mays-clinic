@@ -2759,6 +2759,13 @@ class VisitListView(APIView):
         if q:
             qs = qs.filter(Q(patient__user__full_name__icontains=q) | Q(patient__file_number__icontains=q)
                            | Q(patient__user__phone__icontains=q))
+        payment = request.query_params.get("payment")
+        if payment:
+            from .visit_stats import PAYMENT_STATES, payment_state_q
+            if payment not in PAYMENT_STATES:
+                raise ValidationError({"detail": "حالة دفع غير معروفة"})
+            qs = qs.filter(payment_state_q(payment))
+        qs = qs.prefetch_related("invoices")
 
         counts = {row["status"]: row["n"] for row in qs.values("status").annotate(n=Count("id"))}
         summary = {
@@ -2794,7 +2801,7 @@ class VisitOverdueView(APIView):
         from booking.models import BookingSettings
         from .visit_time import wallclock_now
         cutoff = wallclock_now() - timedelta(minutes=BookingSettings.load().no_show_grace_minutes)
-        qs = (ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by")
+        qs = (ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by").prefetch_related("invoices")
               .filter(Q(status=ClinicVisit.CONFIRMED, scheduled_at__lt=cutoff)
                       | (Q(status=ClinicVisit.NEEDS_REVIEW) & ~Q(source=ClinicVisit.SOURCE_HISTORICAL)))
               .order_by("scheduled_at"))
@@ -2875,7 +2882,8 @@ class VisitQueueView(APIView):
     def get(self, request):
         from .visit_time import event_bounds, period_dates
         lo, hi = event_bounds(*period_dates("today"))
-        base = ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by").order_by("checked_in_at", "id")
+        base = (ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by")
+                .prefetch_related("invoices").order_by("checked_in_at", "id"))
         return Response({
             "waiting": sz.ClinicVisitSerializer(base.filter(status=ClinicVisit.CHECKED_IN), many=True).data,
             "in_progress": sz.ClinicVisitSerializer(base.filter(status=ClinicVisit.IN_PROGRESS), many=True).data,

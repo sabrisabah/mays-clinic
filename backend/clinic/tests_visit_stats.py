@@ -111,7 +111,7 @@ class AttendanceStatsTests(TestCase):
         s = stats_for("2026-03-01", "2026-03-31")
         self.assertIsNone(s["attendance_rate"])
         self.assertIsNone(s["no_show_rate"])
-        self.assertIsNone(s["paid_visits"])  # until invoices link to visits (phase 4)
+        self.assertEqual(s["paid_visits"], 0)  # real count since invoices link to visits (phase 4)
 
     def test_walk_in_and_online_split(self):
         a, b, c = patients(3)

@@ -173,3 +173,58 @@ class InvoiceVisitLinkTests(StaffClientMixin, TestCase):
         self.assertEqual(r.json()["online_fee_paid_iqd"], 50000)
         plain = self.client.post("/api/invoices", {"patient": make_patient(3).id}, format="json")
         self.assertEqual(plain.json()["online_fee_paid_iqd"], 0)
+
+
+class VisitPaymentStateTests(StaffClientMixin, TestCase):
+    def attended(self, patient, day=10):
+        t = datetime(2026, 3, day, 11, 0, tzinfo=BAGHDAD)
+        return ClinicVisit.objects.create(patient=patient, status="completed", visit_at=t, checked_in_at=t,
+                                          scheduled_at=t.replace(tzinfo=dt_timezone.utc))
+
+    def setUp(self):
+        super().setUp()
+        self.ps = [make_patient(i) for i in range(2, 7)]
+        self.v_paid = self.attended(self.ps[0])
+        self.v_partial = self.attended(self.ps[1])
+        self.v_unpaid = self.attended(self.ps[2])
+        self.v_none = self.attended(self.ps[3])
+        self.v_mixed = self.attended(self.ps[4])
+        self.invoice(patient=self.ps[0], visit=self.v_paid, payment_status=Invoice.PAID)
+        self.invoice(patient=self.ps[1], visit=self.v_partial, payment_status=Invoice.PARTIAL)
+        self.invoice(patient=self.ps[2], visit=self.v_unpaid, payment_status=Invoice.UNPAID)
+        self.invoice(patient=self.ps[2], visit=self.v_unpaid, payment_status=Invoice.CANCELLED)  # ignored
+        self.invoice(patient=self.ps[4], visit=self.v_mixed, payment_status=Invoice.PAID)
+        self.invoice(patient=self.ps[4], visit=self.v_mixed, payment_status=Invoice.UNPAID)
+
+    def test_visit_payment_states(self):
+        from .visit_stats import payment_state_q
+        def ids(kind):
+            return set(ClinicVisit.objects.filter(payment_state_q(kind)).values_list("id", flat=True))
+        self.assertEqual(ids("paid"), {self.v_paid.id})
+        self.assertEqual(ids("partial"), {self.v_partial.id, self.v_mixed.id})
+        self.assertEqual(ids("unpaid"), {self.v_unpaid.id})
+        self.assertEqual(ids("none"), {self.v_none.id})
+
+    def test_stats_paid_partial_unpaid(self):
+        from .visit_stats import attendance_stats, window_for
+        s = attendance_stats(window_for({"date_from": "2026-03-01", "date_to": "2026-03-31"}))
+        self.assertEqual((s["paid_visits"], s["partially_paid_visits"], s["unpaid_visits"], s["visits_without_invoice"]),
+                         (1, 2, 1, 1))
+
+    def test_unpaid_visit_still_attended(self):
+        from .visit_stats import attendance_stats, window_for
+        s = attendance_stats(window_for({"date_from": "2026-03-01", "date_to": "2026-03-31"}))
+        self.assertEqual(s["actual_visits"], 5)
+        self.assertEqual(s["no_show_appointments"], 0)
+
+    def test_visits_payment_filter_and_row_fields(self):
+        r = self.client.get("/api/visits", {"date_from": "2026-03-01", "date_to": "2026-03-31", "payment": "partial"})
+        self.assertEqual(r.status_code, 200, r.content)
+        rows = r.json()["results"]
+        self.assertEqual({x["id"] for x in rows}, {self.v_partial.id, self.v_mixed.id})
+        self.assertTrue(all(x["payment_state"] == "partial" for x in rows))
+        all_rows = {x["id"]: x for x in self.client.get("/api/visits", {"date_from": "2026-03-01", "date_to": "2026-03-31"}).json()["results"]}
+        self.assertEqual(all_rows[self.v_none.id]["payment_state"], "none")
+        self.assertIsNone(all_rows[self.v_none.id]["invoice_id"])
+        self.assertEqual(all_rows[self.v_paid.id]["invoice_id"], self.v_paid.invoices.get().id)
+        self.assertEqual(self.client.get("/api/visits", {"payment": "bogus"}).status_code, 400)

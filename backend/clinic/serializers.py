@@ -897,6 +897,8 @@ class ClinicVisitSerializer(serializers.ModelSerializer):
     booking_id = serializers.SerializerMethodField()
     booking_tracking_code = serializers.SerializerMethodField()
     checked_in_by_name = serializers.CharField(source="checked_in_by.full_name", read_only=True, default=None)
+    payment_state = serializers.SerializerMethodField()
+    invoice_id = serializers.SerializerMethodField()
 
     class Meta:
         from .models import ClinicVisit
@@ -907,6 +909,7 @@ class ClinicVisitSerializer(serializers.ModelSerializer):
             "scheduled_at", "scheduled_date", "scheduled_time", "visit_at", "checked_in_at", "checked_in_by_name",
             "started_at", "completed_at", "no_show_at", "cancelled_at", "cancellation_reason", "status_note",
             "previous_visit", "booking_id", "booking_tracking_code", "created_at", "updated_at",
+            "payment_state", "invoice_id",
         ]
         read_only_fields = fields
 
@@ -921,3 +924,11 @@ class ClinicVisitSerializer(serializers.ModelSerializer):
 
     def get_booking_tracking_code(self, obj):
         return obj.booking_request.tracking_code if obj.booking_request_id else None
+
+    def get_payment_state(self, obj):
+        from .visit_stats import payment_state_of
+        return payment_state_of(obj.invoices.all())
+
+    def get_invoice_id(self, obj):
+        live = [i for i in obj.invoices.all() if i.payment_status not in (Invoice.CANCELLED, Invoice.REFUNDED)]
+        return max(live, key=lambda i: i.created_at).id if live else None

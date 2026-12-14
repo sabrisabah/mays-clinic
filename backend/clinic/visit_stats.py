@@ -17,10 +17,10 @@ Rules (design: docs/superpowers/specs/2026-12-14-clinic-attendance-design.md):
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 
-from django.db.models import Min
+from django.db.models import Exists, Min, OuterRef, Q
 from django.utils import timezone
 
-from .models import ClinicVisit, Patient
+from .models import ClinicVisit, Invoice, Patient
 from .visit_time import BAGHDAD, event_bounds, period_dates, scheduled_bounds
 
 ROLLING_DAYS = {"week": 7, "month": 30, "year": 365}           # legacy "last N days"
@@ -70,6 +70,44 @@ def attended_patient_ids(w):
     return attended_visits(w).values_list("patient_id", flat=True).distinct()
 
 
+PAYMENT_STATES = ("paid", "partial", "unpaid", "none")
+
+
+def _live_invoices():
+    return (Invoice.objects.filter(visit=OuterRef("pk"))
+            .exclude(payment_status__in=[Invoice.CANCELLED, Invoice.REFUNDED]))
+
+
+def payment_state_q(kind):
+    """Q for ClinicVisit by the payment state of its linked invoices
+    (cancelled/refunded ones ignored): paid = all linked paid; partial = any
+    partially paid, or a mix of paid and unpaid; unpaid = all unpaid;
+    none = no linked invoice. An unpaid visit is still an attended visit."""
+    live = _live_invoices()
+    has_paid = Q(Exists(live.filter(payment_status=Invoice.PAID)))
+    has_partial = Q(Exists(live.filter(payment_status=Invoice.PARTIAL)))
+    has_unpaid = Q(Exists(live.filter(payment_status=Invoice.UNPAID)))
+    if kind == "paid":
+        return has_paid & ~has_partial & ~has_unpaid
+    if kind == "partial":
+        return has_partial | (has_paid & has_unpaid)
+    if kind == "unpaid":
+        return has_unpaid & ~has_paid & ~has_partial
+    if kind == "none":
+        return ~Q(Exists(live))
+    raise ValueError(kind)
+
+
+def payment_state_of(invoices):
+    """Same rule as payment_state_q, for already-loaded invoices."""
+    statuses = {i.payment_status for i in invoices if i.payment_status not in (Invoice.CANCELLED, Invoice.REFUNDED)}
+    if not statuses:
+        return "none"
+    if Invoice.PARTIAL in statuses or {Invoice.PAID, Invoice.UNPAID} <= statuses:
+        return "partial"
+    return "paid" if statuses == {Invoice.PAID} else "unpaid"
+
+
 def _rate(part, whole):
     return round(100.0 * part / whole, 2) if whole else None
 
@@ -105,10 +143,11 @@ def attendance_stats(w):
         "cancelled_appointments": scheduled.filter(status=ClinicVisit.CANCELLED).count(),
         "rescheduled_appointments": scheduled.filter(status=ClinicVisit.RESCHEDULED).count(),
         "walk_in_visits": attended.filter(source=ClinicVisit.SOURCE_WALK_IN).count(),
-        # Filled in once invoices are linked to visits (phase 4).
-        "paid_visits": None,
-        "partially_paid_visits": None,
-        "unpaid_visits": None,
+        # Attended visits by the payment state of their linked invoices.
+        "paid_visits": attended.filter(payment_state_q("paid")).count(),
+        "partially_paid_visits": attended.filter(payment_state_q("partial")).count(),
+        "unpaid_visits": attended.filter(payment_state_q("unpaid")).count(),
+        "visits_without_invoice": attended.filter(payment_state_q("none")).count(),
         "attendance_rate": _rate(attended_booked, resolved),
         "no_show_rate": _rate(no_show, resolved),
     }
