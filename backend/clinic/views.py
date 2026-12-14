@@ -1622,25 +1622,32 @@ class NoteDetailView(APIView):
 # best represents each metric (see comments below).
 
 class DoctorDashboardStatsView(APIView):
+    """Doctor's summary indicators. Attendance comes from ClinicVisit
+    (clinic/visit_stats.py) — never from patient registration, file opens,
+    follow-up record edits, ProgressEntry or invoices.
+
+    Periods: legacy rolling week/month/year (last 7/30/365 days), Baghdad
+    calendar today/this_week/this_month/this_year, or date_from/date_to.
+    Every key the old version returned is still returned; BMI/goal keys now
+    describe patients who actually attended, by their latest assessment."""
     permission_classes = [IsAuthenticated, IsClinicStaff]
 
-    PERIOD_DAYS = {"week": 7, "month": 30, "year": 365}
-
     def get(self, request):
-        period = request.query_params.get("period", "month")
-        days = self.PERIOD_DAYS.get(period, 30)
-        since = timezone.now() - timedelta(days=days)
+        from bodycontour.models import ContourSession
+        from .visit_stats import attendance_stats, attended_patient_ids, window_for
 
-        # Patients registered within the period (Patient.created_at). This is
-        # also the base population for the BMI-classification and
-        # treatment-goal breakdowns below, so all of these numbers describe
-        # "of the patients who joined in this period, how many are ...".
-        period_patients = Patient.objects.filter(created_at__gte=since)
-        total_patients = period_patients.count()
+        try:
+            w = window_for(request.query_params)
+        except ValueError:
+            raise ValidationError({"detail": "صيغة التاريخ غير صحيحة (YYYY-MM-DD)"})
+        stats = attendance_stats(w)
+        attended_ids = list(attended_patient_ids(w))
 
+        # BMI classes and treatment goals — attended patients only, by their
+        # latest measurement (follow-up weigh-in, else the assessment form).
         obese = overweight = normal = underweight = 0
         goal_counts = {"نزول وزن": 0, "زيادة وزن": 0, "تثبيت": 0, "تحسين صحي": 0}
-        for pt in period_patients.select_related("assessment"):
+        for pt in Patient.objects.filter(id__in=attended_ids).select_related("assessment"):
             last_entry = pt.progress_entries.order_by("-date").first()
             assessment = getattr(pt, "assessment", None)
             bmi = last_entry.bmi if last_entry else (assessment.bmi if assessment else None)
@@ -1656,39 +1663,27 @@ class DoctorDashboardStatsView(APIView):
             if assessment and assessment.goal_type in goal_counts:
                 goal_counts[assessment.goal_type] += 1
 
-        # Appointments actually booked/rebooked in the period — uses
-        # appointment_booked_at (when the booking action happened), not
-        # visit_date (when the visit itself is scheduled to occur).
-        bookings = Assessment.objects.filter(
-            appointment_booked=True, appointment_booked_at__gte=since
-        ).count()
+        def dosed(model):
+            return (model.objects.filter(date__gte=w.event_lo, date__lt=w.event_hi, dose_mg__gt=0)
+                    .values("patient_id").distinct().count())
 
-        # Distinct patients with a follow-up weight-tracking entry in the
-        # period (ProgressEntry is created every time a follow-up visit is
-        # logged).
-        followups = ProgressEntry.objects.filter(date__gte=since).values("patient_id").distinct().count()
-
-        # Distinct patients with a Mounjaro dose logged in the period.
-        mounjaro = MounjaroDose.objects.filter(date__gte=since, dose_mg__gt=0).values("patient_id").distinct().count()
-
-        # Ozempic / diet-plan / fat-dissolving patients: there's no separate
-        # dated log for these (unlike Mounjaro/ProgressEntry), so we use each
-        # patient's follow-up record and treat "updated_at within the period"
-        # as a proxy for "seen/updated during this window". This can miss a
-        # patient if their record was set up before the window and never
-        # touched again, but is the best signal available without adding new
-        # tracking tables.
-        recent_followups = FollowUpRecord.objects.filter(updated_at__gte=since)
-        ozempic = sum(1 for f in recent_followups if "أوزمبك" in (f.treatment_injections or []))
-        diet = sum(1 for f in recent_followups if (f.diet_type or "").strip())
-        fat_burning = sum(
-            1 for f in recent_followups
-            if f.treatment_fat_burning_sessions or "إبر تذويب" in (f.treatment_injections or [])
-        )
+        # Diet / fat-dissolving have no dated log, so count attended patients
+        # whose follow-up file has them (a file edit alone is not attendance).
+        attended_followups = FollowUpRecord.objects.filter(patient_id__in=attended_ids)
+        contour_ids = set(ContourSession.objects.filter(
+            status=ContourSession.COMPLETED, session_date__gte=w.d_from, session_date__lte=w.d_to,
+        ).values_list("patient_id", flat=True))
+        fat_burning_ids = {f.patient_id for f in attended_followups
+                           if f.treatment_fat_burning_sessions or "إبر تذويب" in (f.treatment_injections or [])}
 
         return Response({
-            "period": period,
-            "total_patients": total_patients,
+            "period": w.label,
+            "date_from": w.d_from,
+            "date_to": w.d_to,
+            **stats,
+            # ---- legacy keys (kept for older consumers) ----
+            "total_patients": stats["registered_patients"],
+            "bmi_basis": "attended_latest_assessment",
             "obese": obese,
             "overweight": overweight,
             "normal": normal,
@@ -1697,12 +1692,15 @@ class DoctorDashboardStatsView(APIView):
             "goal_gain": goal_counts["زيادة وزن"],
             "goal_maintain": goal_counts["تثبيت"],
             "goal_health": goal_counts["تحسين صحي"],
-            "bookings": bookings,
-            "followups": followups,
-            "mounjaro": mounjaro,
-            "ozempic": ozempic,
-            "diet": diet,
-            "fat_burning": fat_burning,
+            "bookings": (stats["confirmed_appointments"] + stats["no_show_appointments"]
+                         + (stats["actual_visits"] - stats["walk_in_visits"])),
+            "followups": stats["returning_patients"],
+            "mounjaro": dosed(MounjaroDose),
+            "ozempic": dosed(OzempicDose),
+            "retatrutide": dosed(RetatrutideDose),
+            "diet": sum(1 for f in attended_followups if (f.diet_type or "").strip()),
+            "fat_burning": len(fat_burning_ids | contour_ids),
+            "body_contouring": len(contour_ids),
         })
 
 

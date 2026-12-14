@@ -131,3 +131,81 @@ class AttendanceStatsTests(TestCase):
         self.assertEqual(w.sched_lo, datetime(2026, 11, 14, 10, 0, tzinfo=UTC))  # same span on the wall clock
         cal = window_for({"period": "this_month"}, now=now)
         self.assertEqual((cal.d_from.isoformat(), cal.d_to.isoformat()), ("2026-12-01", "2026-12-31"))
+
+
+class DashboardStatsApiTests(TestCase):
+    LEGACY = {"period", "total_patients", "obese", "overweight", "normal", "underweight", "goal_loss", "goal_gain",
+              "goal_maintain", "goal_health", "bookings", "followups", "mounjaro", "ozempic", "diet", "fat_burning"}
+    NEW = {"registered_patients", "unique_attended_patients", "actual_visits", "new_attended_patients",
+           "returning_patients", "confirmed_appointments", "pending_booking_requests", "completed_visits",
+           "in_progress_visits", "no_show_appointments", "cancelled_appointments", "rescheduled_appointments",
+           "online_completed_visits", "walk_in_visits", "paid_visits", "partially_paid_visits", "unpaid_visits",
+           "attendance_rate", "no_show_rate", "retatrutide", "body_contouring", "bmi_basis"}
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+        self.client.force_authenticate(User.objects.create_user("doc@t.local", "x", full_name="Doc", role="doctor"))
+
+    def get(self, **params):
+        r = self.client.get("/api/dashboard/stats", {"date_from": "2026-03-01", "date_to": "2026-03-31", **params})
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_api_keeps_legacy_keys(self):
+        body = self.client.get("/api/dashboard/stats", {"period": "month"}).json()
+        self.assertTrue(self.LEGACY <= set(body), self.LEGACY - set(body))
+        self.assertTrue(self.NEW <= set(body), self.NEW - set(body))
+        self.assertEqual(body["period"], "month")
+
+    def test_bmi_and_goals_only_for_attended_patients(self):
+        from .models import Assessment
+        came, stayed_home = patients(2)
+        Assessment.objects.create(patient=came, bmi=32, goal_type="نزول وزن")
+        Assessment.objects.create(patient=stayed_home, bmi=22, goal_type="تثبيت")
+        attended(came, 5)
+        body = self.get()
+        self.assertEqual((body["obese"], body["normal"], body["goal_loss"], body["goal_maintain"]), (1, 0, 1, 0))
+        self.assertEqual(body["bmi_basis"], "attended_latest_assessment")
+
+    def test_registered_patient_without_visit_not_attended(self):
+        patients(3)  # registered "today", never came
+        body = self.client.get("/api/dashboard/stats", {"period": "this_month"}).json()
+        self.assertEqual(body["registered_patients"], 3)
+        self.assertEqual(body["total_patients"], 3)  # legacy key keeps its meaning: registered
+        self.assertEqual((body["unique_attended_patients"], body["actual_visits"]), (0, 0))
+
+    def test_diet_requires_attendance(self):
+        from .models import FollowUpRecord
+        came, stayed_home = patients(2)
+        FollowUpRecord.objects.create(patient=came, diet_type="كيتو", treatment_injections=["إبر تذويب"])
+        FollowUpRecord.objects.create(patient=stayed_home, diet_type="كيتو")
+        attended(came, 5)
+        body = self.get()
+        self.assertEqual((body["diet"], body["fat_burning"]), (1, 1))
+
+    def test_treatment_counts_from_dose_logs_and_sessions(self):
+        from bodycontour.models import ContourSession
+        from .models import MounjaroDose, OzempicDose, RetatrutideDose
+        a, b, c = patients(3)
+        for model, p in ((MounjaroDose, a), (OzempicDose, b), (RetatrutideDose, c)):
+            e = model.objects.create(patient=p, weight=80, dose_mg=2.5 if model is not RetatrutideDose else 2.0)
+            model.objects.filter(id=e.id).update(date=real(2026, 3, 10))
+        ContourSession.objects.create(patient=a, session_number=1, session_date=datetime(2026, 3, 12).date(), status="completed")
+        ContourSession.objects.create(patient=b, session_number=1, session_date=datetime(2026, 3, 13).date(), status="cancelled")
+        body = self.get()
+        self.assertEqual((body["mounjaro"], body["ozempic"], body["retatrutide"], body["body_contouring"]), (1, 1, 1, 1))
+
+    def test_period_this_month_calendar(self):
+        self.assertEqual(self.client.get("/api/dashboard/stats", {"period": "this_month"}).json()["period"], "this_month")
+
+    def test_bad_date_is_400(self):
+        self.assertEqual(self.client.get("/api/dashboard/stats", {"date_from": "nope"}).status_code, 400)
+
+    def test_secretary_allowed_patient_forbidden(self):
+        sec = User.objects.create_user("sec@t.local", "x", full_name="Sec", role="secretary")
+        self.client.force_authenticate(sec)
+        self.assertEqual(self.client.get("/api/dashboard/stats").status_code, 200)
+        (p,) = patients(1)
+        self.client.force_authenticate(p.user)
+        self.assertEqual(self.client.get("/api/dashboard/stats").status_code, 403)
