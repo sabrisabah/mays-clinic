@@ -82,10 +82,17 @@
           <option value="clinic">زيارة العيادة</option>
           <option value="online">أونلاين</option>
         </select>
+        <select id="vbPay">
+          <option value="">كل حالات الدفع</option>
+          <option value="paid">مدفوعة</option>
+          <option value="partial">مدفوعة جزئياً</option>
+          <option value="unpaid">غير مدفوعة</option>
+          <option value="none">بدون فاتورة</option>
+        </select>
         <input type="text" id="vbSearch" placeholder="اسم المريض أو رقم الملف أو الهاتف">
         <button class="btn small secondary" id="vbSearchBtn">بحث</button>
       </div>
-      <p class="vb-sub" style="margin:4px 0 10px;">فلترة حالة الدفع ستُضاف بعد ربط الفواتير بالزيارات.</p>
+      <div style="height:10px;"></div>
       <div id="vbTable"></div>
     </div>
 
@@ -288,7 +295,7 @@ setInterval(load, 60000);
   function filters() {
     return {
       period: $("vbPeriod").value, date_from: $("vbFrom").value, date_to: $("vbTo").value,
-      status: $("vbStatus").value, visit_type: $("vbType").value, q: $("vbSearch").value,
+      status: $("vbStatus").value, visit_type: $("vbType").value, payment: $("vbPay").value, q: $("vbSearch").value,
     };
   }
 
@@ -367,7 +374,7 @@ setInterval(load, 60000);
     $("vbFrom").style.display = $("vbTo").style.display = custom ? "" : "none";
     refreshBoard();
   });
-  ["vbFrom", "vbTo", "vbStatus", "vbType"].forEach((id) => $(id).addEventListener("change", refreshBoard));
+  ["vbFrom", "vbTo", "vbStatus", "vbType", "vbPay"].forEach((id) => $(id).addEventListener("change", refreshBoard));
   $("vbSearchBtn").addEventListener("click", refreshBoard);
   $("vbSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") refreshBoard(); });
   $("walkInSearchBtn").addEventListener("click", searchWalkIn);

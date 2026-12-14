@@ -3333,6 +3333,7 @@ function invStatusBadgeClass(st) {
 
 async function loadPatientInvoices() {
   document.getElementById("newInvoiceBtn").style.display = role === "secretary" ? "" : "none";
+  if (params.get("visit")) document.getElementById("newInvoiceBtn").textContent = "+ فاتورة لهذه الزيارة";
   const wrap = document.getElementById("invoicesWrap");
   const invoices = await apiFetch(`/api/invoices?patient=${patientId}`);
   if (!invoices.length) {
@@ -3360,8 +3361,15 @@ document.getElementById("newInvoiceBtn").addEventListener("click", async () => {
   const btn = document.getElementById("newInvoiceBtn");
   btn.disabled = true;
   try {
-    const invoice = await apiFetch(`/api/invoices`, { method: "POST", body: JSON.stringify({ patient: patientId }) });
-    location.href = `invoice.html?id=${invoice.id}`;
+    // Opened from the attendance board's "الفاتورة" button (…&visit=ID):
+    // the new invoice is created already linked to that visit.
+    const visitId = params.get("visit");
+    const body = { patient: patientId };
+    if (visitId) body.visit = Number(visitId);
+    const invoice = await apiFetch(`/api/invoices`, { method: "POST", body: JSON.stringify(body) });
+    // An already-open invoice is reused but not re-attributed to the visit;
+    // the invoice page lets staff link it explicitly.
+    location.href = `invoice.html?id=${invoice.id}` + (invoice.visit_not_linked ? `&suggest_visit=${encodeURIComponent(visitId)}` : "");
   } catch (err) {
     showMsg(msgEl, err.message, "error");
     btn.disabled = false;

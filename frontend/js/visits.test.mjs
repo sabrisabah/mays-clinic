@@ -66,3 +66,17 @@ test("wall_now_is_baghdad_clock_as_utc", () => {
   const real = Date.UTC(2026, 11, 14, 7, 0); // 07:00Z = 10:00 Baghdad
   assert.equal(VB.wallNowMs(real), Date.UTC(2026, 11, 14, 10, 0));
 });
+
+test("open_invoice_links_to_linked_invoice", () => {
+  const linked = VB.rowHtml(visit({ status: "completed", invoice_id: 42 }), "secretary", NOW, 30);
+  assert.match(linked, /invoice\.html\?id=42/);
+  const unlinked = VB.rowHtml(visit({ status: "completed", invoice_id: null }), "secretary", NOW, 30);
+  assert.match(unlinked, /patient\.html\?id=3&tab=invoices&visit=7/);
+});
+
+test("payment_badge", () => {
+  assert.match(VB.rowHtml(visit({ status: "completed", payment_state: "paid" }), "secretary", NOW, 30), /مدفوعة/);
+  assert.match(VB.rowHtml(visit({ status: "completed", payment_state: "partial" }), "secretary", NOW, 30), /مدفوعة جزئياً/);
+  assert.match(VB.rowHtml(visit({ status: "completed", payment_state: "none" }), "secretary", NOW, 30), /بدون فاتورة/);
+  assert.equal(VB.queryFor({ period: "today", payment: "unpaid" }), "?period=today&payment=unpaid");
+});

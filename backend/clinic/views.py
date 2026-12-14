@@ -2779,13 +2779,21 @@ class VisitListView(APIView):
 
     def get(self, request):
         from .visit_time import event_bounds, scheduled_bounds
-        d_from, d_to = _visit_window(request.query_params)
-        s_lo, s_hi = scheduled_bounds(d_from, d_to)
-        e_lo, e_hi = event_bounds(d_from, d_to)
+        params = request.query_params
         qs = (ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by")
-              .filter(Q(scheduled_at__gte=s_lo, scheduled_at__lt=s_hi)
-                      | Q(scheduled_at__isnull=True, checked_in_at__gte=e_lo, checked_in_at__lt=e_hi))
               .exclude(status=ClinicVisit.RESCHEDULED))
+        d_from = d_to = None
+        patient_id = params.get("patient")
+        if patient_id:
+            # One patient's visit history (e.g. the invoice page's "link to
+            # visit" picker): every date unless a period is also given.
+            qs = qs.filter(patient_id=patient_id)
+        if not patient_id or params.get("period") or params.get("date_from") or params.get("date_to"):
+            d_from, d_to = _visit_window(params)
+            s_lo, s_hi = scheduled_bounds(d_from, d_to)
+            e_lo, e_hi = event_bounds(d_from, d_to)
+            qs = qs.filter(Q(scheduled_at__gte=s_lo, scheduled_at__lt=s_hi)
+                           | Q(scheduled_at__isnull=True, checked_in_at__gte=e_lo, checked_in_at__lt=e_hi))
         visit_type = request.query_params.get("visit_type")
         if visit_type:
             qs = qs.filter(visit_type=visit_type)

@@ -33,6 +33,11 @@
     no_show: "red", cancelled: "red", rescheduled: "gray", needs_review: "orange",
   };
 
+  const PAYMENT_BADGE = {
+    paid: ["green", "مدفوعة"], partial: ["orange", "مدفوعة جزئياً"],
+    unpaid: ["red", "غير مدفوعة"], none: ["gray", "بدون فاتورة"],
+  };
+
   const STATUS_OPTIONS = [
     ["confirmed", "مؤكد"], ["checked_in", "وصل"], ["in_progress", "قيد المعاينة"], ["completed", "مكتملة"],
     ["no_show", "لم يحضر"], ["cancelled", "ملغى"], ["needs_review", "يحتاج مراجعة"],
@@ -97,6 +102,7 @@
     else add("period", f.period);
     add("status", f.status);
     add("visit_type", f.visit_type);
+    add("payment", f.payment);
     add("q", f.q);
     return parts.length ? "?" + parts.join("&") : "";
   }
@@ -109,7 +115,14 @@
   function actionHtml(visit, act) {
     const label = ACTION_LABELS[act];
     if (act === "open_file") return `<a class="btn small secondary" href="../doctor/patient.html?id=${visit.patient_id}">${label}</a>`;
-    if (act === "open_invoice") return `<a class="btn small secondary" href="../doctor/patient.html?id=${visit.patient_id}&tab=invoices">${label}</a>`;
+    if (act === "open_invoice") {
+      // Linked invoice → open it; otherwise the patient's invoices tab, which
+      // creates the next invoice already linked to this visit.
+      const href = visit.invoice_id
+        ? `../doctor/invoice.html?id=${encodeURIComponent(visit.invoice_id)}`
+        : `../doctor/patient.html?id=${visit.patient_id}&tab=invoices&visit=${visit.id}`;
+      return `<a class="btn small secondary" href="${href}">${label}</a>`;
+    }
     if (act === "open_booking") return `<a class="btn small secondary" href="../secretary/booking.html?id=${encodeURIComponent(visit.booking_id)}">${label}</a>`;
     const primary = act === "check_in" || act === "start" || act === "complete";
     return `<button type="button" class="btn small ${primary ? "" : "secondary"}" data-act="${act}" data-vid="${visit.id}">${label}</button>`;
@@ -124,6 +137,8 @@
       ? `<div class="vb-late">⚠ تجاوز موعده</div>` : "";
     const note = visit.status_note ? `<div class="vb-sub" title="سبب التصحيح">${escapeHtml(visit.status_note)}</div>` : "";
     const acts = actionsFor(visit, role, nowWallMs, graceMinutes).map((a) => actionHtml(visit, a)).join("");
+    const pay = PAYMENT_BADGE[visit.payment_state];
+    const payHtml = pay ? `<div><span class="badge ${pay[0]}">${pay[1]}</span></div>` : "";
     return `
       <tr data-vid="${visit.id}">
         <td>${when}</td>
@@ -131,7 +146,7 @@
         <td>${escapeHtml(visit.patient_phone || "-")}</td>
         <td>${escapeHtml(visit.visit_type_label)}${visit.booking_id ? `<div class="vb-sub">حجز إلكتروني</div>` : ""}</td>
         <td><span class="badge ${STATUS_BADGE[visit.status] || "gray"}">${escapeHtml(visit.status_label)}</span>${late}${note}</td>
-        <td>${arrived}</td>
+        <td>${arrived}${payHtml}</td>
         <td><div class="vb-actions">${acts}</div></td>
       </tr>`;
   }
@@ -140,7 +155,7 @@
     if (!visits.length) return `<div class="empty-state">${escapeHtml(emptyText || "لا توجد زيارات.")}</div>`;
     return `
       <table class="vb-table">
-        <thead><tr><th>الموعد</th><th>المريض</th><th>الهاتف</th><th>النوع</th><th>الحالة</th><th>وقت الوصول</th><th></th></tr></thead>
+        <thead><tr><th>الموعد</th><th>المريض</th><th>الهاتف</th><th>النوع</th><th>الحالة</th><th>الوصول / الدفع</th><th></th></tr></thead>
         <tbody>${visits.map((v) => rowHtml(v, role, nowWallMs, graceMinutes)).join("")}</tbody>
       </table>`;
   }

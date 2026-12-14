@@ -279,3 +279,14 @@ class RevenueCollectedTests(StaffClientMixin, TestCase):
 
     def test_ledger_since_null_without_transactions(self):
         self.assertIsNone(self.report()["ledger_since"])
+
+
+class VisitListPatientFilterTests(StaffClientMixin, TestCase):
+    def test_patient_filter_spans_all_dates(self):
+        other = make_patient(2)
+        old = ClinicVisit.objects.create(patient=self.patient, status="completed", checked_in_at=timezone.now() - timedelta(days=200),
+                                         scheduled_at=timezone.now() - timedelta(days=200))
+        new = ClinicVisit.objects.create(patient=self.patient, status="checked_in", checked_in_at=timezone.now())
+        ClinicVisit.objects.create(patient=other, status="checked_in", checked_in_at=timezone.now())
+        rows = self.client.get("/api/visits", {"patient": self.patient.id}).json()["results"]
+        self.assertEqual({r["id"] for r in rows}, {old.id, new.id})

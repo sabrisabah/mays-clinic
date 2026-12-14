@@ -33,6 +33,23 @@
     <div id="msg"></div>
 
     <div class="card">
+      <h3 style="margin-top:0;">💰 المحصّل فعلياً (حسب تاريخ الدفع)</h3>
+      <p style="color:var(--muted); font-size:.8rem; margin:0 0 10px;">صافي الدفعات ناقص الاستردادات، من سجل عمليات الدفع. <span id="ledgerSince"></span></p>
+      <div class="stats-row">
+        <div class="stat-card"><div class="value" id="colToday">-</div><div class="label">اليوم</div></div>
+        <div class="stat-card"><div class="value" id="colWeek">-</div><div class="label">الأسبوع الحالي</div></div>
+        <div class="stat-card"><div class="value" id="colMonth">-</div><div class="label">الشهر الحالي</div></div>
+        <div class="stat-card"><div class="value" id="colYear">-</div><div class="label">السنة الحالية</div></div>
+      </div>
+      <h3>🧾 قيمة الفواتير المنشأة (حسب تاريخ إنشاء الفاتورة)</h3>
+      <div class="stats-row">
+        <div class="stat-card"><div class="value" id="invToday">-</div><div class="label">اليوم</div></div>
+        <div class="stat-card"><div class="value" id="invWeek">-</div><div class="label">الأسبوع الحالي</div></div>
+        <div class="stat-card"><div class="value" id="invMonth">-</div><div class="label">الشهر الحالي</div></div>
+        <div class="stat-card"><div class="value" id="invYear">-</div><div class="label">السنة الحالية</div></div>
+      </div>
+      <div id="rangeTotals" style="display:none; margin-top:10px; font-size:.88rem;"></div>
+      <h3>المبالغ المدفوعة على الفواتير المنشأة (الطريقة السابقة)</h3>
       <div class="stats-row">
         <div class="stat-card"><div class="value" id="totToday">-</div><div class="label">إيرادات اليوم</div></div>
         <div class="stat-card"><div class="value" id="totWeek">-</div><div class="label">آخر 7 أيام</div></div>
@@ -169,6 +186,20 @@ function renderReport(r) {
   document.getElementById("totWeek").textContent = money(r.totals.this_week);
   document.getElementById("totMonth").textContent = money(r.totals.this_month);
   document.getElementById("totYear").textContent = money(r.totals.this_year);
+  const c = r.collected || {}, iv = r.invoiced || {};
+  [["colToday", c.today], ["colWeek", c.this_week], ["colMonth", c.this_month], ["colYear", c.this_year],
+   ["invToday", iv.today], ["invWeek", iv.this_week], ["invMonth", iv.this_month], ["invYear", iv.this_year]]
+    .forEach(([id, v]) => { document.getElementById(id).textContent = money(v); });
+  document.getElementById("ledgerSince").textContent = r.ledger_since
+    ? `السجل يبدأ من ${fmtDate(r.ledger_since)} — الدفعات الأقدم لا تملك تاريخ دفع مسجلاً.`
+    : "لا توجد عمليات دفع مسجلة في السجل بعد.";
+  const rt = document.getElementById("rangeTotals");
+  if (r.collected_in_range !== null && r.collected_in_range !== undefined) {
+    rt.style.display = "block";
+    rt.textContent = `ضمن فترة التصفية: المحصّل فعلياً ${money(r.collected_in_range)} — قيمة الفواتير المنشأة ${money(r.invoiced_in_range)}`;
+  } else {
+    rt.style.display = "none";
+  }
 
   const statusWrap = document.getElementById("statusCountsWrap");
   const statuses = Object.entries(r.status_counts);
@@ -224,6 +255,14 @@ document.getElementById("exportCsvBtn").addEventListener("click", () => {
   lines.push(`آخر 7 أيام,${r.totals.this_week}`);
   lines.push(`آخر 30 يوم,${r.totals.this_month}`);
   lines.push(`آخر سنة,${r.totals.this_year}`);
+  if (r.collected) {
+    lines.push("");
+    lines.push("المحصّل فعلياً حسب تاريخ الدفع,القيمة");
+    lines.push(`اليوم,${r.collected.today}`);
+    lines.push(`الأسبوع الحالي,${r.collected.this_week}`);
+    lines.push(`الشهر الحالي,${r.collected.this_month}`);
+    lines.push(`السنة الحالية,${r.collected.this_year}`);
+  }
   lines.push("");
   lines.push("الخدمة,الكمية,الإيراد");
   r.by_service.forEach((s) => lines.push(`${s.name},${s.count},${s.revenue}`));

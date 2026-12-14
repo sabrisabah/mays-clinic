@@ -36,6 +36,14 @@
         المريض: <b id="invPatientName">-</b> (<span id="invPatientFile">-</span>) — تاريخ الإنشاء: <span id="invCreatedAt">-</span>
         <span id="invWhatsAppSentAt"></span>
       </p>
+      <div id="invVisitBox" class="inv-visit-box">
+        <span id="invVisitText">-</span>
+        <span id="invVisitLinkCtl" style="display:none;">
+          <select id="invVisitSelect"><option value="">— بدون زيارة (فاتورة مستقلة) —</option></select>
+          <button type="button" class="btn small secondary" id="invVisitSaveBtn">حفظ الربط</button>
+        </span>
+      </div>
+      <div id="invOnlineFee" class="msg" style="display:none; margin-top:8px; background:#fff6e0; color:#7a5a00;"></div>
       <div id="invCorrectionNote" style="display:none; margin-top:8px;" class="msg error"></div>
       <div id="invCorrectionReasonForm" style="display:none; margin-top:8px; gap:8px; align-items:center;">
         <input type="text" id="correctionReasonInput" placeholder="سبب التصحيح..." style="flex:1; min-width:220px;">
@@ -243,6 +251,56 @@ async function loadServices() {
   }).join("");
 }
 
+// ---- Link to a visit (ClinicVisit) ----
+// Billing is optionally tied to the visit it belongs to; the server checks
+// the visit is this patient's. Standalone invoices stay allowed.
+let patientVisits = null;
+
+function visitLabel(v) {
+  const when = v.scheduled_date ? `${v.scheduled_date} ${v.scheduled_time}` : (v.checked_in_at ? fmtDate(v.checked_in_at) : "بدون حجز");
+  return `${when} — ${v.status_label}${v.visit_type === "online" ? " (أونلاين)" : ""}`;
+}
+
+async function renderVisitLink(inv) {
+  const text = document.getElementById("invVisitText");
+  const vs = inv.visit_summary;
+  text.textContent = vs ? `🩺 مرتبطة بزيارة: ${visitLabel(vs)}` : "🩺 غير مرتبطة بزيارة (فاتورة مستقلة)";
+  const fee = document.getElementById("invOnlineFee");
+  if (inv.online_fee_paid_iqd > 0) {
+    fee.style.display = "block";
+    fee.textContent = `💡 الكشفية (${money(inv.online_fee_paid_iqd)}) دُفعت إلكترونياً عند الحجز وتم التحقق منها — لا تُسجَّل مرة ثانية في هذه الفاتورة.`;
+  } else {
+    fee.style.display = "none";
+  }
+  const ctl = document.getElementById("invVisitLinkCtl");
+  const canLink = ["doctor", "secretary"].includes(role) && !["ملغاة", "مستردة"].includes(inv.payment_status);
+  ctl.style.display = canLink ? "" : "none";
+  if (!canLink) return;
+  if (patientVisits === null) {
+    try {
+      const data = await apiFetch(`/api/visits?patient=${encodeURIComponent(inv.patient)}`);
+      patientVisits = data.results.filter((v) => !["cancelled", "rescheduled"].includes(v.status));
+    } catch (_) { patientVisits = []; }
+  }
+  const sel = document.getElementById("invVisitSelect");
+  sel.innerHTML = `<option value="">— بدون زيارة (فاتورة مستقلة) —</option>` +
+    patientVisits.map((v) => `<option value="${v.id}">${escapeHtml(visitLabel(v))}</option>`).join("");
+  const suggested = params.get("suggest_visit");
+  sel.value = inv.visit ? String(inv.visit) : (suggested && patientVisits.some((v) => String(v.id) === suggested) ? suggested : "");
+}
+
+document.getElementById("invVisitSaveBtn").addEventListener("click", async () => {
+  hideMsg(msgEl);
+  const val = document.getElementById("invVisitSelect").value;
+  try {
+    currentInvoice = await apiFetch(`/api/invoices/${invoiceId}/action`, {
+      method: "POST", body: JSON.stringify({ action: "link_visit", visit: val ? Number(val) : null }),
+    });
+    renderInvoice();
+    showMsg(msgEl, val ? "تم ربط الفاتورة بالزيارة ✅" : "تم إلغاء ربط الفاتورة بالزيارة", "success");
+  } catch (err) { showMsg(msgEl, err.message, "error"); }
+});
+
 async function loadInvoice() {
   currentInvoice = await apiFetch(`/api/invoices/${invoiceId}`);
   renderInvoice();
@@ -257,6 +315,7 @@ function renderInvoice() {
   document.getElementById("invPatientName").textContent = inv.patient_name;
   document.getElementById("invPatientFile").textContent = inv.patient_file_number;
   document.getElementById("invCreatedAt").textContent = fmtDate(inv.created_at);
+  renderVisitLink(inv);
   document.getElementById("invWhatsAppSentAt").textContent = inv.whatsapp_sent_at ? ` — آخر إرسال واتساب: ${fmtDate(inv.whatsapp_sent_at)}` : "";
 
   const correctionNote = document.getElementById("invCorrectionNote");
@@ -585,6 +644,11 @@ document.getElementById("discSaveBtn").addEventListener("click", async () => {
   } catch (err) { showMsg(msgEl, err.message, "error"); }
 });
 
+// One key per payment attempt: a double click or a network retry of the
+// same attempt is recorded once by the server; a new key after success.
+const newPaymentKey = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let paymentKey = newPaymentKey();
+
 document.getElementById("recordPaymentBtn").addEventListener("click", async () => {
   hideMsg(msgEl);
   try {
@@ -594,10 +658,12 @@ document.getElementById("recordPaymentBtn").addEventListener("click", async () =
       action: "record_payment",
       payment_method: method,
       amount_paid: parseFloat(document.getElementById("pay_amount").value) || 0,
+      idempotency_key: paymentKey,
     };
     const payload = withCorrectionReason(basePayload);
     if (!payload) return;
     await apiFetch(`/api/invoices/${invoiceId}/action`, { method: "POST", body: JSON.stringify(payload) });
+    paymentKey = newPaymentKey();
     await loadInvoice();
     showMsg(msgEl, "تم تسجيل الدفع ✅", "success");
   } catch (err) { showMsg(msgEl, err.message, "error"); }
@@ -647,7 +713,9 @@ function printReceipt() {
   const win = window.open("", "_blank");
   win.document.write(`
     <html dir="rtl"><head><meta charset="utf-8"><title>إيصال فاتورة #${inv.invoice_number}</title>
-    <style>body{font-family:Tahoma,Arial,sans-serif; padding:24px;} table{width:100%; border-collapse:collapse; font-size:.9rem;} td,th{border:1px solid #ccc; padding:6px 10px; text-align:right;}</style>
+    <style>body{font-family:Tahoma,Arial,sans-serif; padding:24px;} table{width:100%; border-collapse:collapse; font-size:.9rem;} td,th{border:1px solid #ccc; padding:6px 10px; text-align:right;}  .inv-visit-box { margin-top:8px; font-size:.85rem; color:var(--muted); display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .inv-visit-box select { padding:6px 8px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:.8rem; }
+</style>
     </head><body>
       <h1>عيادة دكتورة ميس الربيعي</h1>
       <h2>إيصال فاتورة #${inv.invoice_number}</h2>
