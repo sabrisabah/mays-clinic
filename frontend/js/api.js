@@ -10,7 +10,7 @@ const API_BASE = window.MAYS_API_BASE || (
     : ""
 );
 
-const AUTH_KEYS = ["mays_token", "mays_role", "mays_name", "mays_patient_id", "mays_photo"];
+const AUTH_KEYS = ["mays_token", "mays_role", "mays_name", "mays_user_id", "mays_patient_id", "mays_photo"];
 
 const Auth = {
   // "Remember me" checked -> localStorage (persists after the browser closes).
@@ -21,6 +21,7 @@ const Auth = {
   getToken() { return this._store().getItem("mays_token"); },
   getRole() { return this._store().getItem("mays_role"); },
   getName() { return this._store().getItem("mays_name"); },
+  getUserId() { return this._store().getItem("mays_user_id"); },
   getPatientId() { return this._store().getItem("mays_patient_id"); },
   getPhotoUrl() { return this._store().getItem("mays_photo") || null; },
   isLoggedIn() { return !!this._store().getItem("mays_token"); },
@@ -30,6 +31,8 @@ const Auth = {
     store.setItem("mays_token", data.access_token);
     store.setItem("mays_role", data.role);
     store.setItem("mays_name", data.full_name);
+    if (data.user_id) store.setItem("mays_user_id", data.user_id);
+    else store.removeItem("mays_user_id");
     if (data.patient_id) store.setItem("mays_patient_id", data.patient_id);
     else store.removeItem("mays_patient_id");
     if (data.profile_photo_url) store.setItem("mays_photo", data.profile_photo_url);

@@ -285,7 +285,18 @@ function renderInvoice() {
   document.getElementById("disc_reason").value = inv.discount_reason_key || "";
   document.getElementById("disc_custom_field").style.display = inv.discount_reason_key === "سبب مخصص" ? "" : "none";
   document.getElementById("disc_custom").value = inv.discount_reason_custom || "";
-  document.getElementById("disc_approved_by").value = inv.discount_approved_by || "";
+  // Auto-fill "وافقت عليه (الطبيبة)" with the doctor who's currently
+  // logged in, instead of making her pick her own name from the list every
+  // time — only when no approver is recorded yet, so it never overwrites
+  // a value that was already saved (e.g. by a different doctor earlier).
+  const discApprovedSel = document.getElementById("disc_approved_by");
+  if (inv.discount_approved_by) {
+    discApprovedSel.value = inv.discount_approved_by;
+  } else if (role === "doctor" && Auth.getUserId() && discApprovedSel.querySelector(`option[value="${Auth.getUserId()}"]`)) {
+    discApprovedSel.value = Auth.getUserId();
+  } else {
+    discApprovedSel.value = "";
+  }
 
   document.getElementById("sumSubtotal").textContent = money(inv.subtotal);
   document.getElementById("sumDiscount").textContent = money(inv.discount_amount);

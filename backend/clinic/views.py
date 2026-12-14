@@ -52,6 +52,7 @@ def issue_token_response(user, patient_id=None):
     return {
         "access_token": str(refresh.access_token),
         "token_type": "bearer",
+        "user_id": user.id,
         "role": user.role,
         "full_name": user.full_name,
         "patient_id": patient_id,
