@@ -48,3 +48,35 @@ class VisitConstraintTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             other = make_patient(2)
             ClinicVisit.objects.create(patient=other, status=ClinicVisit.COMPLETED, booking_request=req)
+
+
+class VisitTimeTests(TestCase):
+    def test_month_period_is_calendar_month(self):
+        from .visit_time import period_dates
+        self.assertEqual(period_dates("month", date(2026, 12, 14)), (date(2026, 12, 1), date(2026, 12, 31)))
+
+    def test_week_starts_saturday(self):
+        from .visit_time import period_dates
+        self.assertEqual(period_dates("week", date(2026, 12, 14)), (date(2026, 12, 12), date(2026, 12, 18)))
+
+    def test_year_and_today(self):
+        from .visit_time import period_dates
+        self.assertEqual(period_dates("year", date(2026, 12, 14)), (date(2026, 1, 1), date(2026, 12, 31)))
+        self.assertEqual(period_dates("today", date(2026, 12, 14)), (date(2026, 12, 14), date(2026, 12, 14)))
+
+    def test_event_day_bounds_late_night(self):
+        from .visit_time import event_bounds, event_day
+        # 23:30 Baghdad on Nov 30 is 20:30Z — still Nov 30 for the clinic.
+        self.assertEqual(event_day(datetime(2026, 11, 30, 20, 30, tzinfo=dt_timezone.utc)), date(2026, 11, 30))
+        start, end = event_bounds(date(2026, 12, 1), date(2026, 12, 31))
+        # 00:30 Baghdad on Dec 1 (= 21:30Z Nov 30) belongs to December.
+        self.assertGreaterEqual(datetime(2026, 11, 30, 21, 30, tzinfo=dt_timezone.utc), start)
+        self.assertLess(datetime(2026, 11, 30, 20, 30, tzinfo=dt_timezone.utc), start)
+        self.assertEqual(end, datetime(2026, 12, 31, 21, 0, tzinfo=dt_timezone.utc))
+
+    def test_scheduled_bounds_use_wall_clock(self):
+        from .visit_time import scheduled_bounds
+        start, end = scheduled_bounds(date(2026, 12, 1), date(2026, 12, 1))
+        wall = datetime(2026, 12, 1, 0, 30, tzinfo=dt_timezone.utc)
+        self.assertTrue(start <= wall < end)
+        self.assertFalse(start <= datetime(2026, 11, 30, 23, 30, tzinfo=dt_timezone.utc) < end)
