@@ -201,7 +201,10 @@ def register_walk_in(patient, *, by, visit_type=ClinicVisit.TYPE_CLINIC):
 @transaction.atomic
 def mark_no_show(visit, *, by):
     _require_staff(by)
-    visit = _lock_visit(visit)
+    return _apply_no_show(_lock_visit(visit), by)
+
+
+def _apply_no_show(visit, by):
     if visit.status not in (ClinicVisit.CONFIRMED, ClinicVisit.NEEDS_REVIEW):
         raise ValidationError({"detail": "يمكن تسجيل «لم يحضر» للمواعيد المؤكدة فقط"})
     if not visit.scheduled_at or visit.scheduled_at + _grace() > wallclock_now():
@@ -288,3 +291,23 @@ def correct_status(visit, new_status, *, by, reason):
         raise ValidationError({"detail": "لا يمكن: للمريض زيارة أخرى بنفس الحالة حالياً"})
     _log(by, "visit_status_corrected", visit, f"{old} ← {new_status}: {reason}")
     return visit
+
+
+def auto_mark_no_shows():
+    """Opt-in automation (BookingSettings.auto_no_show_enabled, off by
+    default): mark confirmed visits past their grace period as no-show.
+    Logged with no actor. Returns how many were marked."""
+    from booking.models import BookingSettings
+    settings_ = BookingSettings.load()
+    if not settings_.auto_no_show_enabled:
+        return 0
+    cutoff = wallclock_now() - timedelta(minutes=settings_.no_show_grace_minutes)
+    marked = 0
+    for visit_id in ClinicVisit.objects.filter(status=ClinicVisit.CONFIRMED, scheduled_at__lt=cutoff).values_list("id", flat=True):
+        with transaction.atomic():
+            visit = ClinicVisit.objects.select_for_update().select_related("patient").get(id=visit_id)
+            if visit.status != ClinicVisit.CONFIRMED:
+                continue
+            _apply_no_show(visit, None)
+            marked += 1
+    return marked

@@ -493,3 +493,28 @@ class VisitApiTests(TestCase):
         r = self._action(v, action="reschedule", scheduled_date=date.today().isoformat(), scheduled_time="10:00")
         self.assertEqual(r.status_code, 400)
         self.assertEqual(r.json()["booking_id"], str(req.id))
+
+
+class MarkNoShowsCommandTests(TestCase):
+    def setUp(self):
+        self.late = ClinicVisit.objects.create(patient=make_patient(1), status="confirmed", scheduled_at=wall(hours=-3))
+        self.soon = ClinicVisit.objects.create(patient=make_patient(2), status="confirmed", scheduled_at=wall(minutes=-5))
+
+    def test_mark_no_shows_does_nothing_when_disabled(self):
+        from django.core.management import call_command
+        call_command("mark_no_shows")
+        self.late.refresh_from_db()
+        self.assertEqual(self.late.status, "confirmed")
+
+    def test_mark_no_shows_marks_overdue_when_enabled(self):
+        from django.core.management import call_command
+        from booking.models import BookingSettings
+        s = BookingSettings.load()
+        s.auto_no_show_enabled = True
+        s.save()
+        call_command("mark_no_shows")
+        self.late.refresh_from_db()
+        self.soon.refresh_from_db()
+        self.assertEqual((self.late.status, self.soon.status), ("no_show", "confirmed"))
+        from .models import AuditLogEntry
+        self.assertTrue(AuditLogEntry.objects.filter(action="visit_no_show", actor__isnull=True).exists())
