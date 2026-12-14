@@ -25,6 +25,12 @@
   .grad-card.blue2 { background: linear-gradient(135deg, #4aa3d9, #2f80c4); }
   .grad-card.green1 { background: linear-gradient(135deg, #4a7a46, #283d26); }
   .grad-card.green2 { background: linear-gradient(135deg, #6fae5f, #3d5a3a); }
+  .period-toggle { flex-wrap: wrap; }
+  .period-toggle .sep { width: 1px; background: var(--border); margin: 0 4px; }
+  .range-note { color: var(--muted); font-size: .8rem; margin: 4px 0 6px; }
+  .stats-title { margin: 18px 0 2px; }
+  .stats-note { color: var(--muted); font-size: .78rem; margin: 0 0 10px; }
+  #customRange input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-family: inherit; }
 </style>
 </head>
 <body>
@@ -47,28 +53,26 @@
 
     <div class="card">
       <h2>📊 إحصائيات الفترة</h2>
-      <div class="period-toggle" id="periodToggle">
-        <button data-period="week">آخر أسبوع</button>
-        <button data-period="month" class="active">آخر شهر</button>
-        <button data-period="year">آخر سنة</button>
+      <div class="period-bar">
+        <div class="period-toggle" id="periodToggle">
+          <button data-period="today">اليوم</button>
+          <button data-period="this_week">الأسبوع الحالي</button>
+          <button data-period="this_month" class="active">الشهر الحالي</button>
+          <button data-period="this_year">السنة الحالية</button>
+          <button data-period="custom">فترة مخصصة</button>
+          <span class="sep"></span>
+          <button data-period="week">آخر 7 أيام</button>
+          <button data-period="month">آخر 30 يوماً</button>
+          <button data-period="year">آخر سنة</button>
+        </div>
+        <div id="customRange" style="display:none; gap:8px; align-items:center; flex-wrap:wrap;">
+          <label>من <input type="date" id="dFrom"></label>
+          <label>إلى <input type="date" id="dTo"></label>
+          <button class="btn small secondary" id="applyRange">عرض</button>
+        </div>
+        <div class="range-note" id="rangeNote"></div>
       </div>
-      <div class="grad-stats-row" id="gradStatsRow">
-        <div class="grad-card blue1"><div class="value" id="statTotal">-</div><div class="label">إجمالي المراجعين</div></div>
-        <div class="grad-card green2"><div class="value" id="statUnderweight">-</div><div class="label">نقص وزن</div></div>
-        <div class="grad-card green1"><div class="value" id="statObese">-</div><div class="label">تصنيف سمنة</div></div>
-        <div class="grad-card blue2"><div class="value" id="statOverweight">-</div><div class="label">زيادة وزن</div></div>
-        <div class="grad-card green2"><div class="value" id="statNormal">-</div><div class="label">وزن طبيعي</div></div>
-        <div class="grad-card blue1"><div class="value" id="statBookings">-</div><div class="label">عدد الحجوزات</div></div>
-        <div class="grad-card green1"><div class="value" id="statFollowups">-</div><div class="label">مراجعين للمتابعة</div></div>
-        <div class="grad-card blue2"><div class="value" id="statMounjaro">-</div><div class="label">مراجعين مونجارو</div></div>
-        <div class="grad-card green2"><div class="value" id="statOzempic">-</div><div class="label">مراجعين أوزمبك</div></div>
-        <div class="grad-card blue1"><div class="value" id="statDiet">-</div><div class="label">مراجعين نظام غذائي</div></div>
-        <div class="grad-card green1"><div class="value" id="statFatBurning">-</div><div class="label">مراجعين للتذويب</div></div>
-        <div class="grad-card blue2"><div class="value" id="statGoalLoss">-</div><div class="label">🔹 الهدف: نزول وزن</div></div>
-        <div class="grad-card green2"><div class="value" id="statGoalGain">-</div><div class="label">🔹 الهدف: زيادة وزن</div></div>
-        <div class="grad-card blue1"><div class="value" id="statGoalMaintain">-</div><div class="label">🔹 الهدف: تثبيت</div></div>
-        <div class="grad-card green1"><div class="value" id="statGoalHealth">-</div><div class="label">🔹 الهدف: تحسين صحي</div></div>
-      </div>
+      <div id="statsSections"></div>
     </div>
   </div>
 
@@ -77,28 +81,82 @@
 if (!requireRole("doctor")) { throw new Error("redirect"); }
 refreshUserChip("userChip", "د. " + Auth.getName());
 
-let currentPeriod = "month";
+let currentPeriod = "this_month";
+
+// Each section says what it is based on, so a registered-but-never-seen
+// patient is never read as attendance.
+const SECTIONS = [
+  { title: "🩺 الحضور الفعلي", note: "يعتمد على تسجيل الحضور فقط (وصل / قيد المعاينة / مكتملة) بتاريخ الزيارة الفعلي.", cards: [
+    ["unique_attended_patients", "مرضى حضروا (بدون تكرار)", "blue1"],
+    ["actual_visits", "الزيارات الفعلية", "green1"],
+    ["clinic_visits", "حضور في العيادة", "blue2"],
+    ["online_completed_visits", "زيارات أونلاين", "green2"],
+    ["new_attended_patients", "مرضى جدد حضروا", "blue1"],
+    ["returning_patients", "مرضى مراجعون (عائدون)", "green1"],
+    ["walk_in_visits", "زيارات بدون حجز", "blue2"],
+    ["attendance_rate", "نسبة الحضور", "green2", "%"],
+    ["no_show_rate", "نسبة عدم الحضور", "blue1", "%"],
+  ]},
+  { title: "📅 المواعيد", note: "حسب تاريخ الموعد المحجوز. طلبات الحجز بانتظار المراجعة = العدد الحالي.", cards: [
+    ["confirmed_appointments", "مواعيد مؤكدة (لم تُحسم)", "blue1"],
+    ["pending_booking_requests", "طلبات حجز بانتظار المراجعة", "green1"],
+    ["completed_visits", "زيارات مكتملة", "blue2"],
+    ["in_progress_visits", "قيد المعاينة", "green2"],
+    ["no_show_appointments", "لم يحضروا", "blue1"],
+    ["cancelled_appointments", "مواعيد ملغاة", "green1"],
+    ["rescheduled_appointments", "مواعيد مؤجلة", "blue2"],
+  ]},
+  { title: "💳 الدفع حسب الزيارة", note: "تظهر بعد ربط الفواتير بالزيارات.", cards: [
+    ["paid_visits", "زيارات مدفوعة", "green1"],
+    ["partially_paid_visits", "مدفوعة جزئياً", "blue2"],
+    ["unpaid_visits", "غير مدفوعة", "green2"],
+  ]},
+  { title: "⚖️ حسب أحدث تقييم طبي — للمرضى الذين حضروا", note: "تصنيف BMI والهدف العلاجي للمرضى الذين حضروا خلال الفترة فقط، حسب آخر قياس.", cards: [
+    ["underweight", "نقص وزن", "green2"], ["normal", "وزن طبيعي", "blue2"],
+    ["overweight", "زيادة وزن", "green1"], ["obese", "تصنيف سمنة", "blue1"],
+    ["goal_loss", "🔹 الهدف: نزول وزن", "blue2"], ["goal_gain", "🔹 الهدف: زيادة وزن", "green2"],
+    ["goal_maintain", "🔹 الهدف: تثبيت", "blue1"], ["goal_health", "🔹 الهدف: تحسين صحي", "green1"],
+  ]},
+  { title: "💉 العلاجات", note: "الإبر حسب الجرعات المسجلة خلال الفترة؛ النظام الغذائي والتذويب للمرضى الذين حضروا؛ شد الجسم حسب الجلسات المكتملة.", cards: [
+    ["mounjaro", "مراجعين مونجارو", "blue1"], ["ozempic", "مراجعين أوزمبك", "green1"],
+    ["retatrutide", "مراجعين ريتاتروتايد", "blue2"], ["diet", "مراجعين نظام غذائي", "green2"],
+    ["fat_burning", "مراجعين للتذويب", "blue1"], ["body_contouring", "جلسات شد وتكسير دهون", "green1"],
+  ]},
+  { title: "🗂 إداري", note: "عدد الملفات المسجلة خلال الفترة — مؤشر إداري، لا يعني أن المريض حضر.", cards: [
+    ["registered_patients", "مرضى مسجلون جدد", "blue2"],
+  ]},
+];
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function fmtValue(v, suffix) {
+  if (v === null || v === undefined) return "—";
+  return suffix ? `${Number(v).toLocaleString("en-US")}${suffix}` : Number(v).toLocaleString("en-US");
+}
+
+function render(s) {
+  document.getElementById("rangeNote").textContent = `الفترة: ${s.date_from} — ${s.date_to}`;
+  document.getElementById("statsSections").innerHTML = SECTIONS.map((sec) => `
+    <h3 class="stats-title">${esc(sec.title)}</h3>
+    <p class="stats-note">${esc(sec.note)}</p>
+    <div class="grad-stats-row">${sec.cards.map(([key, label, color, suffix]) => `
+      <div class="grad-card ${color}"><div class="value">${fmtValue(s[key], suffix)}</div><div class="label">${esc(label)}</div></div>`).join("")}
+    </div>`).join("");
+}
 
 async function loadPeriodStats() {
+  let qs = `period=${encodeURIComponent(currentPeriod)}`;
+  if (currentPeriod === "custom") {
+    const f = document.getElementById("dFrom").value, t = document.getElementById("dTo").value;
+    if (!f && !t) return;
+    qs = `date_from=${encodeURIComponent(f || t)}&date_to=${encodeURIComponent(t || f)}`;
+  }
   try {
-    const s = await apiFetch(`/api/dashboard/stats?period=${currentPeriod}`);
-    document.getElementById("statTotal").textContent = s.total_patients;
-    document.getElementById("statUnderweight").textContent = s.underweight;
-    document.getElementById("statObese").textContent = s.obese;
-    document.getElementById("statOverweight").textContent = s.overweight;
-    document.getElementById("statNormal").textContent = s.normal;
-    document.getElementById("statBookings").textContent = s.bookings;
-    document.getElementById("statFollowups").textContent = s.followups;
-    document.getElementById("statMounjaro").textContent = s.mounjaro;
-    document.getElementById("statOzempic").textContent = s.ozempic;
-    document.getElementById("statDiet").textContent = s.diet;
-    document.getElementById("statFatBurning").textContent = s.fat_burning;
-    document.getElementById("statGoalLoss").textContent = s.goal_loss;
-    document.getElementById("statGoalGain").textContent = s.goal_gain;
-    document.getElementById("statGoalMaintain").textContent = s.goal_maintain;
-    document.getElementById("statGoalHealth").textContent = s.goal_health;
+    render(await apiFetch(`/api/dashboard/stats?${qs}`));
   } catch (err) {
-    console.error(err);
+    document.getElementById("statsSections").innerHTML = `<div class="msg error" style="display:block;">${esc(err.message)}</div>`;
   }
 }
 
@@ -107,8 +165,10 @@ document.getElementById("periodToggle").addEventListener("click", (e) => {
   if (!btn) return;
   currentPeriod = btn.dataset.period;
   document.querySelectorAll("#periodToggle button").forEach((b) => b.classList.toggle("active", b === btn));
+  document.getElementById("customRange").style.display = currentPeriod === "custom" ? "flex" : "none";
   loadPeriodStats();
 });
+document.getElementById("applyRange").addEventListener("click", loadPeriodStats);
 
 loadPeriodStats();
 </script>
