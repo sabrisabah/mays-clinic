@@ -9,7 +9,13 @@ existed. Dry run by default — read the report, then run with --apply.
 Before --apply on production: python manage.py backup_db --label pre-backfill
 (and download a copy off the server). Rules: clinic/visit_backfill.py.
 The report shows ids and file numbers only — no names or phone numbers.
+
+--deploy-hook (used by railway.toml on every deploy): prints counts only,
+applies only when the MAYS_BACKFILL_APPLY=1 variable is set, and never
+fails the deploy.
 """
+import os
+
 from django.core.management.base import BaseCommand, CommandError
 
 from clinic.visit_backfill import apply_plan, plan_backfill, rollback as rollback_backfill
@@ -26,8 +32,20 @@ class Command(BaseCommand):
         parser.add_argument("--link-invoices", action="store_true", help="with --apply: link reliably matching invoices")
         parser.add_argument("--rollback", action="store_true", help="delete backfilled rows not touched since")
         parser.add_argument("--details", type=int, default=200, help="max detail lines to print")
+        parser.add_argument("--deploy-hook", action="store_true",
+                            help="deploy-time mode: counts only, apply iff MAYS_BACKFILL_APPLY=1, never raises")
 
-    def handle(self, *args, apply, link_invoices, rollback: bool, details, **opts):
+    def handle(self, *args, apply, link_invoices, rollback: bool, details, deploy_hook, **opts):
+        if deploy_hook:
+            try:
+                return self._run(apply=os.environ.get("MAYS_BACKFILL_APPLY") == "1", link_invoices=False,
+                                 rollback=False, details=0)
+            except Exception as exc:  # report only — a deploy must never fail because of this
+                self.stdout.write(f"backfill_clinic_visits: skipped ({type(exc).__name__})")
+                return
+        return self._run(apply=apply, link_invoices=link_invoices, rollback=rollback, details=details)
+
+    def _run(self, *, apply, link_invoices, rollback, details):
         if rollback and apply:
             raise CommandError("--rollback and --apply can't be combined")
         if link_invoices and not apply:

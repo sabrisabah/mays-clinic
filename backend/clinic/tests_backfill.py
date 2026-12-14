@@ -146,3 +146,33 @@ class BackfillTests(TestCase):
         self.assertIn("BF-1", out)
         self.assertNotIn("اسم سري", out)
         self.assertNotIn("0791000000", out)
+
+
+class DeployHookTests(TestCase):
+    def setUp(self):
+        self.p = make_patient(1)
+        Assessment.objects.create(patient=self.p, visit_date=wall(days=3), appointment_booked=True)
+
+    def test_deploy_hook_is_dry_run_without_env(self):
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MAYS_BACKFILL_APPLY", None)
+            out = run("--deploy-hook")
+        self.assertIn("DRY RUN", out)
+        self.assertNotIn("BF-1", out)  # counts only in deploy logs
+        self.assertFalse(ClinicVisit.objects.exists())
+
+    def test_deploy_hook_applies_when_env_set(self):
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"MAYS_BACKFILL_APPLY": "1"}):
+            out = run("--deploy-hook")
+        self.assertIn("APPLY", out)
+        self.assertEqual(ClinicVisit.objects.count(), 1)
+
+    def test_deploy_hook_never_raises(self):
+        from unittest.mock import patch
+        with patch("clinic.management.commands.backfill_clinic_visits.plan_backfill", side_effect=RuntimeError("boom")):
+            out = run("--deploy-hook")
+        self.assertIn("backfill_clinic_visits: skipped", out)
