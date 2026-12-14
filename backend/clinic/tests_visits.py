@@ -560,3 +560,35 @@ class BookingRescheduleAfterOutcomeTests(VisitIntegrationTests):
         r = self._act(req, action="reschedule", date=self._day(3), time="12:00")
         self.assertEqual(r.status_code, 400, r.content)
         self.assertEqual(ClinicVisit.objects.filter(booking_request=req).count(), 1)
+
+
+class VisitQueueTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.doctor = User.objects.create_user("doc@test.local", "x", full_name="Doc", role="doctor")
+        self.client = APIClient()
+        self.client.force_authenticate(self.doctor)
+        self.p = [make_patient(i) for i in range(1, 5)]
+
+    def test_queue_groups_by_status(self):
+        now = timezone.now()
+        w = ClinicVisit.objects.create(patient=self.p[0], status="checked_in", checked_in_at=now)
+        ip = ClinicVisit.objects.create(patient=self.p[1], status="in_progress", checked_in_at=now)
+        c = ClinicVisit.objects.create(patient=self.p[2], status="completed", checked_in_at=now, completed_at=now)
+        body = self.client.get("/api/visits/queue").json()
+        self.assertEqual([x["id"] for x in body["waiting"]], [w.id])
+        self.assertEqual([x["id"] for x in body["in_progress"]], [ip.id])
+        self.assertEqual([x["id"] for x in body["completed"]], [c.id])
+
+    def test_queue_includes_open_visit_from_yesterday(self):
+        old = ClinicVisit.objects.create(patient=self.p[0], status="checked_in", checked_in_at=timezone.now() - timedelta(days=1))
+        self.assertEqual([x["id"] for x in self.client.get("/api/visits/queue").json()["waiting"]], [old.id])
+
+    def test_queue_excludes_completed_yesterday(self):
+        y = timezone.now() - timedelta(days=1, hours=1)
+        ClinicVisit.objects.create(patient=self.p[0], status="completed", checked_in_at=y, completed_at=y)
+        self.assertEqual(self.client.get("/api/visits/queue").json()["completed"], [])
+
+    def test_queue_patient_forbidden(self):
+        self.client.force_authenticate(self.p[0].user)
+        self.assertEqual(self.client.get("/api/visits/queue").status_code, 403)

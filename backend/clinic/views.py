@@ -2810,3 +2810,21 @@ class VisitActionView(APIView):
             raise ValidationError({"detail": "التاريخ أو الوقت غير صحيح"})
         visit_type = visit.visit_type if visit.visit_type != ClinicVisit.TYPE_UNKNOWN else ClinicVisit.TYPE_CLINIC
         return visits_service.schedule_visit(visit.patient, clinic_datetime(d, t), by=request.user, visit_type=visit_type)
+
+
+class VisitQueueView(APIView):
+    """The doctor's queue: everyone currently in the clinic (checked in or
+    being seen — from any day, so an unfinished visit never silently drops
+    off) plus visits completed today (Baghdad day)."""
+    permission_classes = [IsAuthenticated, IsClinicStaff]
+
+    def get(self, request):
+        from .visit_time import event_bounds, period_dates
+        lo, hi = event_bounds(*period_dates("today"))
+        base = ClinicVisit.objects.select_related("patient__user", "booking_request", "checked_in_by").order_by("checked_in_at", "id")
+        return Response({
+            "waiting": sz.ClinicVisitSerializer(base.filter(status=ClinicVisit.CHECKED_IN), many=True).data,
+            "in_progress": sz.ClinicVisitSerializer(base.filter(status=ClinicVisit.IN_PROGRESS), many=True).data,
+            "completed": sz.ClinicVisitSerializer(
+                base.filter(status=ClinicVisit.COMPLETED, completed_at__gte=lo, completed_at__lt=hi), many=True).data,
+        })
