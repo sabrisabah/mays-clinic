@@ -263,3 +263,118 @@ class VisitServiceTests(TestCase):
         from .visits import register_walk_in
         with self.assertRaises(PermissionDenied):
             register_walk_in(self.patient, by=self.patient.user)
+
+
+class VisitIntegrationTests(TestCase):
+    """Existing endpoints now write through the visit service."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from .models import Assessment
+        self.doctor = User.objects.create_user("doc@test.local", "x", full_name="Doc", role="doctor")
+        self.secretary = User.objects.create_user("sec@test.local", "x", full_name="Sec", role="secretary")
+        self.patient = make_patient()
+        Assessment.objects.create(patient=self.patient)
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    # --- booking helpers ---
+    def _booking(self, visit_type="clinic"):
+        from booking.models import BookingRequest
+        return BookingRequest.objects.create(
+            idempotency_key=f"k-{BookingRequest.objects.count()}", full_name="Pat 1", age=30,
+            phone="+9647700000001", governorate="بغداد", area="x", requested_date=date.today(),
+            visit_type=visit_type, payment_status="verified" if visit_type == "online" else "not_required",
+            patient=self.patient,
+        )
+
+    def _act(self, req, **body):
+        return self.client.post(f"/api/booking/staff/requests/{req.id}/action", body, format="json")
+
+    def _day(self, days):
+        from booking.services import baghdad_today
+        return (baghdad_today() + timedelta(days=days)).isoformat()
+
+    def test_patient_registration_creates_no_visit(self):
+        r = self.client.post("/api/auth/register", {
+            "national_id": "123456", "name_first": "سارة", "name_father": "أحمد", "age": 30, "gender": "أنثى",
+            "phone": "07709990000", "visit_date": date.today().isoformat(), "password": "1234",
+        }, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertFalse(ClinicVisit.objects.exists())
+
+    def test_booking_confirm_creates_confirmed_visit_not_attendance(self):
+        req = self._booking()
+        r = self._act(req, action="confirm", date=self._day(2), time="10:00")
+        self.assertEqual(r.status_code, 200, r.content)
+        v = ClinicVisit.objects.get(booking_request=req)
+        self.assertEqual((v.status, v.source, v.visit_type), ("confirmed", "website", "clinic"))
+        self.assertEqual(v.scheduled_at.strftime("%H:%M"), "10:00")
+        self.assertFalse(ClinicVisit.objects.filter(status__in=ClinicVisit.ATTENDED).exists())
+
+    def test_online_booking_paid_but_not_attended_has_no_attendance(self):
+        req = self._booking("online")
+        self.assertEqual(self._act(req, action="confirm", date=self._day(1), time="18:00").status_code, 200)
+        v = ClinicVisit.objects.get(booking_request=req)
+        self.assertEqual((v.status, v.visit_type), ("confirmed", "online"))
+        self.assertIsNone(v.checked_in_at)
+
+    def test_booking_reschedule_keeps_old_visit_as_rescheduled(self):
+        req = self._booking()
+        self._act(req, action="confirm", date=self._day(2), time="10:00")
+        r = self._act(req, action="reschedule", date=self._day(3), time="12:00")
+        self.assertEqual(r.status_code, 200, r.content)
+        visits = list(ClinicVisit.objects.filter(booking_request=req).order_by("id"))
+        self.assertEqual([v.status for v in visits], ["rescheduled", "confirmed"])
+        self.assertEqual(visits[1].previous_visit_id, visits[0].id)
+        self.assertEqual(ClinicVisit.objects.filter(status__in=ClinicVisit.ATTENDED).count(), 0)
+
+    def test_booking_cancel_cancels_linked_visit(self):
+        req = self._booking()
+        self._act(req, action="confirm", date=self._day(2), time="10:00")
+        self.assertEqual(self._act(req, action="cancel", reason="اعتذار").status_code, 200)
+        v = ClinicVisit.objects.get(booking_request=req)
+        self.assertEqual((v.status, v.cancellation_reason), ("cancelled", "اعتذار"))
+        self.assertFalse(self.patient.assessment.__class__.objects.get(patient=self.patient).appointment_booked)
+
+    def test_booking_cancel_refused_after_check_in(self):
+        req = self._booking()
+        self._act(req, action="confirm", date=self._day(0), time="00:00")
+        self.client.post(f"/api/patients/{self.patient.id}/appointment", {}, format="json")
+        r = self._act(req, action="cancel", reason="x")
+        self.assertEqual(r.status_code, 400)
+        req.refresh_from_db()
+        self.assertEqual(req.status, "confirmed")
+        self.assertEqual(ClinicVisit.objects.get(booking_request=req).status, "checked_in")
+
+    def test_booking_cancel_after_manual_reschedule_leaves_new_visit(self):
+        from .models import Assessment
+        req = self._booking()
+        self._act(req, action="confirm", date=self._day(2), time="10:00")
+        r = self.client.put(f"/api/patients/{self.patient.id}/appointment",
+                            {"visit_date": self._day(4), "visit_time": "11:00"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self._act(req, action="cancel").status_code, 200)
+        manual = ClinicVisit.objects.get(id=r.json()["visit_id"])
+        self.assertEqual(manual.status, "confirmed")
+        self.assertTrue(Assessment.objects.get(patient=self.patient).appointment_booked)
+
+    def test_followup_interval_schedules_visit(self):
+        self.client.force_authenticate(self.doctor)
+        r = self.client.put(f"/api/patients/{self.patient.id}/followup",
+                            {"followup_interval_value": 2, "followup_interval_unit": "أسبوع"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        v = ClinicVisit.objects.get(patient=self.patient, status="confirmed")
+        from .visit_time import wallclock_now
+        self.assertAlmostEqual((v.scheduled_at - wallclock_now()).total_seconds(), 14 * 86400, delta=120)
+
+    def test_appointment_put_post_keep_old_response_keys(self):
+        r = self.client.put(f"/api/patients/{self.patient.id}/appointment",
+                            {"visit_date": self._day(0), "visit_time": "00:00"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue({"visit_date", "checked_in", "appointment_booked", "visit_id"} <= set(r.json()))
+        r = self.client.post(f"/api/patients/{self.patient.id}/appointment", {}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue({"visit_date", "checked_in", "visit_id"} <= set(r.json()))
+        self.assertTrue(r.json()["checked_in"])
+        self.assertEqual(ClinicVisit.objects.get(id=r.json()["visit_id"]).status, "checked_in")

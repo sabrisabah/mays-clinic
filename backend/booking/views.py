@@ -19,7 +19,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from clinic import serializers as clinic_sz
-from clinic.models import Assessment, Patient, User
+from clinic import visits
+from clinic.models import Assessment, ClinicVisit, Patient, User
 from clinic.permissions import IsClinicStaff, IsDoctor
 from clinic.utils import next_file_number
 
@@ -534,12 +535,11 @@ class StaffBookingActionView(_StaffView):
         if other.filter(appointment_at__gte=timezone.now()).exists():
             raise ValidationError({"detail": "لهذا المريض موعد مؤكد آخر من طلب حجز سابق لم يحن بعد — راجعيه أولاً"})
 
-        assessment, _ = Assessment.objects.get_or_create(patient_id=req.patient_id)
-        assessment.visit_date = start
-        assessment.checked_in = False
-        assessment.appointment_booked = True
-        assessment.appointment_booked_at = timezone.now()
-        assessment.save(update_fields=["visit_date", "checked_in", "appointment_booked", "appointment_booked_at"])
+        # One ClinicVisit per booked time (a reschedule keeps the old one as
+        # history); the service also mirrors it into Assessment.
+        visits.schedule_visit(req.patient, start, by=request.user, source=ClinicVisit.SOURCE_WEBSITE,
+                              visit_type=req.visit_type, booking_request=req)
+        assessment = Assessment.objects.get(patient_id=req.patient_id)
 
         old = req.appointment_at
         req.appointment = assessment
@@ -571,13 +571,21 @@ class StaffBookingActionView(_StaffView):
             return
         reason = str(request.data.get("reason", "")).strip()[:255]
         was_confirmed = req.status == BookingRequest.STATUS_CONFIRMED
-        if was_confirmed and req.appointment_id:
-            a = Assessment.objects.filter(id=req.appointment_id).first()
-            # Only un-book if the patient's appointment is still the one this
-            # request booked (staff may have rebooked it manually since).
-            if a and a.appointment_booked and a.visit_date == req.appointment_at:
-                a.appointment_booked = False
-                a.save(update_fields=["appointment_booked"])
+        linked = req.visits.exclude(status__in=[ClinicVisit.RESCHEDULED, ClinicVisit.CANCELLED])
+        if linked.filter(status__in=ClinicVisit.ATTENDED).exists():
+            raise ValidationError({"detail": "لا يمكن إلغاء الحجز: المريض حضر هذا الموعد — راجعي حالة الزيارة بدلاً من ذلك"})
+        if was_confirmed:
+            live = linked.filter(status__in=[ClinicVisit.CONFIRMED, ClinicVisit.NEEDS_REVIEW]).first()
+            if live:
+                # Un-books Assessment only if it still points at this
+                # appointment (staff may have rebooked it manually since).
+                visits.cancel_visit(live, by=request.user, reason=reason)
+            elif req.appointment_id:
+                # Confirmed before ClinicVisit existed: old behaviour.
+                a = Assessment.objects.filter(id=req.appointment_id).first()
+                if a and a.appointment_booked and a.visit_date == req.appointment_at:
+                    a.appointment_booked = False
+                    a.save(update_fields=["appointment_booked"])
         req.status = BookingRequest.STATUS_CANCELLED
         req.cancelled_by = request.user
         req.cancelled_at = timezone.now()

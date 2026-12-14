@@ -13,6 +13,9 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
+
+from .visit_time import wallclock_now
+from .visits import check_in, schedule_visit
 from rest_framework import status
 
 from .models import (
@@ -1092,12 +1095,10 @@ class FollowUpRecordView(APIView):
                 if record.followup_interval_unit == "أسبوع"
                 else record.followup_interval_value
             )
-            assessment, _ = Assessment.objects.get_or_create(patient=patient)
-            assessment.visit_date = timezone.now() + timedelta(days=days)
-            assessment.checked_in = False
-            assessment.appointment_booked = True
-            assessment.appointment_booked_at = timezone.now()
-            assessment.save(update_fields=["visit_date", "checked_in", "appointment_booked", "appointment_booked_at"])
+            # Wall-clock convention (see clinic/visit_time.py), like every
+            # other appointment, so reminders show the right clock time.
+            schedule_visit(patient, (wallclock_now() + timedelta(days=days)).replace(second=0, microsecond=0),
+                           by=request.user)
 
         return Response(sz.FollowUpRecordSerializer(record).data)
 
@@ -1112,23 +1113,23 @@ class AppointmentView(APIView):
         if request.user.role not in ("doctor", "secretary"):
             raise PermissionDenied("هذا الإجراء متاح لطاقم العيادة فقط")
         patient = get_patient_or_403(request, patient_id)
-        assessment, _ = Assessment.objects.get_or_create(patient=patient)
 
         serializer = sz.AppointmentUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
         visit_time = data.get("visit_time") or datetime.min.time()
-        assessment.visit_date = timezone.make_aware(datetime.combine(data["visit_date"], visit_time))
-        assessment.checked_in = False
-        assessment.appointment_booked = True
-        assessment.appointment_booked_at = timezone.now()
-        assessment.save(update_fields=["visit_date", "checked_in", "appointment_booked", "appointment_booked_at"])
+        # Each booking is its own ClinicVisit (history kept); the service
+        # also mirrors it into Assessment exactly as this view used to.
+        visit = schedule_visit(patient, timezone.make_aware(datetime.combine(data["visit_date"], visit_time)),
+                               by=request.user)
+        assessment = Assessment.objects.get(patient=patient)
 
         return Response({
             "visit_date": assessment.visit_date,
             "checked_in": assessment.checked_in,
             "appointment_booked": assessment.appointment_booked,
+            "visit_id": visit.id,
         })
 
     def post(self, request, patient_id):
@@ -1136,10 +1137,14 @@ class AppointmentView(APIView):
         if request.user.role not in ("doctor", "secretary"):
             raise PermissionDenied("هذا الإجراء متاح لطاقم العيادة فقط")
         patient = get_patient_or_403(request, patient_id)
-        assessment, _ = Assessment.objects.get_or_create(patient=patient)
-        assessment.checked_in = True
-        assessment.save(update_fields=["checked_in"])
-        return Response({"visit_date": assessment.visit_date, "checked_in": assessment.checked_in})
+        visit_id = request.data.get("visit_id")
+        try:
+            visit_id = int(visit_id) if visit_id not in (None, "") else None
+        except (TypeError, ValueError):
+            raise ValidationError({"detail": "visit_id غير صالح"})
+        visit = check_in(patient, by=request.user, visit_id=visit_id)
+        assessment = Assessment.objects.get(patient=patient)
+        return Response({"visit_date": assessment.visit_date, "checked_in": assessment.checked_in, "visit_id": visit.id})
 
 
 # ---------------- PROGRESS ----------------
