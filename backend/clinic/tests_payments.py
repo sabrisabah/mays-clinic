@@ -109,3 +109,67 @@ class LedgerWriteTests(StaffClientMixin, TestCase):
         inv = self.invoice()
         self.act(inv, self.doctor, action="cancel", reason="مكررة")
         self.assertFalse(PaymentTransaction.objects.exists())
+
+
+class InvoiceVisitLinkTests(StaffClientMixin, TestCase):
+    def visit(self, patient=None, **kw):
+        kw.setdefault("status", "completed")
+        kw.setdefault("checked_in_at", timezone.now())
+        return ClinicVisit.objects.create(patient=patient or self.patient, **kw)
+
+    def test_create_invoice_for_visit(self):
+        v = self.visit()
+        r = self.client.post("/api/invoices", {"patient": self.patient.id, "visit": v.id}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["visit"], v.id)
+        self.assertEqual(r.json()["visit_summary"]["id"], v.id)
+        self.assertEqual(Invoice.objects.get(id=r.json()["id"]).visit_id, v.id)
+
+    def test_link_visit_patient_mismatch(self):
+        other = make_patient(2)
+        v = self.visit(patient=other)
+        r = self.client.post("/api/invoices", {"patient": self.patient.id, "visit": v.id}, format="json")
+        self.assertEqual(r.status_code, 400)
+        inv = self.invoice()
+        self.assertEqual(self.act(inv, action="link_visit", visit=v.id).status_code, 400)
+
+    def test_standalone_invoice_still_works(self):
+        r = self.client.post("/api/invoices", {"patient": self.patient.id}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertIsNone(r.json()["visit"])
+        self.assertIsNone(r.json()["visit_summary"])
+
+    def test_open_invoice_reuse_does_not_relink(self):
+        open_inv = self.invoice()  # unpaid, no visit
+        v = self.visit()
+        r = self.client.post("/api/invoices", {"patient": self.patient.id, "visit": v.id}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["id"], open_inv.id)
+        self.assertTrue(r.json()["visit_not_linked"])
+        open_inv.refresh_from_db()
+        self.assertIsNone(open_inv.visit_id)
+
+    def test_link_visit_action(self):
+        inv = self.invoice()
+        v = self.visit()
+        r = self.act(inv, action="link_visit", visit=v.id)
+        self.assertEqual((r.status_code, r.json()["visit"]), (200, v.id))
+        r = self.act(inv, self.doctor, action="link_visit", visit=None)
+        self.assertIsNone(r.json()["visit"])
+        from .models import AuditLogEntry
+        self.assertEqual(AuditLogEntry.objects.filter(action="invoice_visit_linked").count(), 2)
+
+    def test_link_visit_refused_on_cancelled_invoice(self):
+        inv = self.invoice(payment_status=Invoice.CANCELLED)
+        self.assertEqual(self.act(inv, action="link_visit", visit=self.visit().id).status_code, 400)
+
+    def test_online_fee_shown_for_paid_booking_visit(self):
+        from booking.models import BookingRequest
+        req = BookingRequest.objects.create(
+            idempotency_key="b1", full_name="x", age=30, phone="+9647700000001", governorate="بغداد", area="x",
+            requested_date=date.today(), visit_type="online", payment_status="verified", fee_iqd=50000, patient=self.patient)
+        v = self.visit(booking_request=req, visit_type="online")
+        r = self.client.post("/api/invoices", {"patient": self.patient.id, "visit": v.id}, format="json")
+        self.assertEqual(r.json()["online_fee_paid_iqd"], 50000)
+        plain = self.client.post("/api/invoices", {"patient": make_patient(3).id}, format="json")
+        self.assertEqual(plain.json()["online_fee_paid_iqd"], 0)

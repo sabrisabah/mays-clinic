@@ -771,6 +771,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
     discount_amount = serializers.SerializerMethodField()
     total_due = serializers.SerializerMethodField()
     remaining_due = serializers.SerializerMethodField()
+    visit_summary = serializers.SerializerMethodField()
+    online_fee_paid_iqd = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -786,9 +788,12 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "is_locked", "last_correction_reason", "last_correction_by_name",
             "correction_reason_recorded_by_name", "correction_reason_pending", "notes",
             "created_by", "created_by_name", "created_at", "updated_at",
-            "whatsapp_sent_at",
+            "whatsapp_sent_at", "visit", "visit_summary", "online_fee_paid_iqd",
         ]
         read_only_fields = [
+            # visit is set only via POST /api/invoices or the link_visit action
+            # (both check the patient matches), never by a plain PUT.
+            "visit", "visit_summary", "online_fee_paid_iqd",
             "id", "invoice_number", "patient_name", "patient_file_number", "items",
             "subtotal", "discount_entered_by", "discount_entered_by_name",
             "discount_approved_by_name", "discount_amount", "whatsapp_sent_at",
@@ -812,6 +817,26 @@ class InvoiceSerializer(serializers.ModelSerializer):
 
     def get_remaining_due(self, obj):
         return round(self.get_total_due(obj) - (obj.amount_paid or 0))
+
+    def get_visit_summary(self, obj):
+        v = obj.visit
+        if not v:
+            return None
+        return {
+            "id": v.id, "status": v.status, "status_label": v.get_status_display(),
+            "visit_type_label": v.get_visit_type_display(),
+            "scheduled_date": v.scheduled_at.strftime("%Y-%m-%d") if v.scheduled_at else None,
+            "scheduled_time": v.scheduled_at.strftime("%H:%M") if v.scheduled_at else None,
+            "checked_in_at": v.checked_in_at,
+        }
+
+    def get_online_fee_paid_iqd(self, obj):
+        """The consultation fee the patient already paid through the online
+        booking — shown so staff don't charge it a second time."""
+        req = obj.visit.booking_request if obj.visit_id and obj.visit.booking_request_id else None
+        if req and req.payment_status == "verified":
+            return req.fee_iqd or 0
+        return 0
 
     def validate_discount_pct(self, value):
         if value < 0 or value > 100:

@@ -2200,11 +2200,25 @@ def _authoritative_unit_price(service, service_variant):
     return None
 
 
+def _visit_for_invoice(raw_visit_id, patient):
+    """Resolve an optional visit id for an invoice; it must belong to the
+    invoice's patient. None/"" means a standalone invoice."""
+    if raw_visit_id in (None, ""):
+        return None
+    try:
+        visit = ClinicVisit.objects.get(id=int(raw_visit_id))
+    except (ClinicVisit.DoesNotExist, TypeError, ValueError):
+        raise ValidationError({"visit": "الزيارة غير موجودة"})
+    if visit.patient_id != patient.id:
+        raise ValidationError({"visit": "الزيارة تخص مريضاً آخر غير مريض الفاتورة"})
+    return visit
+
+
 class InvoiceListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsClinicStaff]
 
     def get(self, request):
-        qs = Invoice.objects.prefetch_related("items").select_related("patient__user", "created_by")
+        qs = Invoice.objects.prefetch_related("items").select_related("patient__user", "created_by", "visit__booking_request")
 
         patient_id = request.query_params.get("patient")
         if patient_id:
@@ -2245,6 +2259,7 @@ class InvoiceListCreateView(APIView):
         if not patient_id:
             raise ValidationError({"patient": "اختر المريض"})
         patient = get_patient_or_403(request, patient_id)
+        visit = _visit_for_invoice(request.data.get("visit"), patient)
 
         # A patient shouldn't end up with two open (unpaid/partially-paid)
         # invoices at once — that just splits one visit's billing across
@@ -2258,11 +2273,17 @@ class InvoiceListCreateView(APIView):
             .first()
         )
         if open_invoice:
-            return Response(sz.InvoiceSerializer(open_invoice).data, status=status.HTTP_200_OK)
+            data = sz.InvoiceSerializer(open_invoice).data
+            # Never silently re-attribute an existing open invoice to a visit
+            # (it may already bill other services) — staff link it explicitly.
+            if visit and open_invoice.visit_id != visit.id:
+                data["visit_not_linked"] = True
+            return Response(data, status=status.HTTP_200_OK)
 
         invoice = Invoice.objects.create(
             invoice_number=next_invoice_number(),
             patient=patient,
+            visit=visit,
             notes=(request.data.get("notes") or "").strip(),
             created_by=request.user,
         )
@@ -2469,6 +2490,17 @@ class InvoiceActionView(APIView):
                 invoice.cancel_refund_reason = reason
                 invoice.save(update_fields=["payment_status", "cancel_refund_reason"])
                 log_action(request.user, "invoice_refunded", invoice=invoice, detail=reason)
+
+        elif action == "link_visit":
+            if request.user.role not in ("doctor", "secretary"):
+                raise PermissionDenied("هذا الإجراء متاح لطاقم العيادة فقط")
+            if invoice.payment_status in (Invoice.CANCELLED, Invoice.REFUNDED):
+                raise ValidationError({"action": "لا يمكن ربط فاتورة ملغاة أو مستردة بزيارة"})
+            visit = _visit_for_invoice(request.data.get("visit"), invoice.patient)
+            invoice.visit = visit
+            invoice.save(update_fields=["visit"])
+            log_action(request.user, "invoice_visit_linked", invoice=invoice,
+                       detail=f"زيارة #{visit.id}" if visit else "إلغاء الربط بالزيارة")
 
         elif action == "add_free_followup":
             _check_invoice_editable(request, invoice)
