@@ -604,3 +604,16 @@ class VisitListGraceTests(TestCase):
         c = APIClient()
         c.force_authenticate(User.objects.create_user("sec@test.local", "x", full_name="Sec", role="secretary"))
         self.assertEqual(c.get("/api/visits").json()["grace_minutes"], 45)
+
+
+class CheckInNeedsReviewTests(TestCase):
+    def test_check_in_resolves_needs_review_of_mirrored_appointment(self):
+        from .models import Assessment
+        from .visits import check_in
+        sec = User.objects.create_user("sec@test.local", "x", full_name="Sec", role="secretary")
+        p = make_patient()
+        when = wall(hours=-1)
+        Assessment.objects.create(patient=p, visit_date=when, appointment_booked=True)
+        review = ClinicVisit.objects.create(patient=p, status="needs_review", scheduled_at=when, source="historical")
+        v = check_in(p, by=sec)
+        self.assertEqual((v.id, v.status), (review.id, "checked_in"))

@@ -158,6 +158,8 @@ def check_in(patient, *, by, visit_id=None):
             return open_visit
         visit = ClinicVisit.objects.filter(patient=patient, status=ClinicVisit.CONFIRMED).first()
         if not visit:
+            visit = _mirrored_needs_review(patient)
+        if not visit:
             visit = _bridge_legacy_appointment(patient, by)
         if not visit:
             raise ValidationError({"detail": "لا يوجد موعد مؤكد لهذا المريض — سجّلي «زيارة بدون حجز» بدلاً من ذلك"})
@@ -165,6 +167,17 @@ def check_in(patient, *, by, visit_id=None):
     if changed:
         _log(by, "visit_checked_in", visit)
     return visit
+
+
+def _mirrored_needs_review(patient):
+    """The patient's booked appointment (Assessment) already became a
+    needs_review visit (passed unresolved, or backfilled): arriving for it
+    resolves it."""
+    assessment = Assessment.objects.filter(patient=patient).first()
+    if not assessment or not assessment.appointment_booked or assessment.checked_in:
+        return None
+    return ClinicVisit.objects.filter(patient=patient, status=ClinicVisit.NEEDS_REVIEW,
+                                      scheduled_at=assessment.visit_date).first()
 
 
 def _bridge_legacy_appointment(patient, by):
