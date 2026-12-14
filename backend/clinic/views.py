@@ -2676,8 +2676,42 @@ class RevenueReportView(APIView):
                     mounjaro[dose]["count"] += item.quantity
                     mounjaro[dose]["revenue"] += item.line_total()
 
+        # ---- Collected revenue (payment ledger, by payment date) vs value
+        # of invoices created (by creation date) — two different questions.
+        from .visit_time import event_bounds, period_dates
+
+        def collected_between(lo, hi):
+            rows = PaymentTransaction.objects.filter(transaction_at__gte=lo, transaction_at__lt=hi)
+            paid = sum(t.amount for t in rows if t.transaction_type == PaymentTransaction.PAYMENT)
+            refunded = sum(t.amount for t in rows if t.transaction_type == PaymentTransaction.REFUND)
+            return paid - refunded
+
+        def invoiced_between(lo, hi):
+            return sum(inv.total_due() for inv in Invoice.objects.filter(created_at__gte=lo, created_at__lt=hi)
+                       .exclude(payment_status__in=[Invoice.CANCELLED, Invoice.REFUNDED]))
+
+        collected, invoiced = {}, {}
+        for key, period in (("today", "today"), ("this_week", "week"), ("this_month", "month"), ("this_year", "year")):
+            lo, hi = event_bounds(*period_dates(period))
+            collected[key] = collected_between(lo, hi)
+            invoiced[key] = invoiced_between(lo, hi)
+        collected_in_range = invoiced_in_range = None
+        if date_from or date_to:
+            try:
+                r_lo, r_hi = event_bounds(date.fromisoformat(date_from or date_to), date.fromisoformat(date_to or date_from))
+            except ValueError:
+                raise ValidationError({"detail": "صيغة التاريخ غير صحيحة (YYYY-MM-DD)"})
+            collected_in_range = collected_between(r_lo, r_hi)
+            invoiced_in_range = invoiced_between(r_lo, r_hi)
+        first_txn = PaymentTransaction.objects.order_by("transaction_at").first()
+
         return Response({
             "totals": totals,
+            "collected": collected,
+            "invoiced": invoiced,
+            "collected_in_range": collected_in_range,
+            "invoiced_in_range": invoiced_in_range,
+            "ledger_since": first_txn.transaction_at if first_txn else None,
             "by_service": [{"name": k, **v} for k, v in sorted(by_service.items(), key=lambda x: -x[1]["revenue"])],
             "by_payment_method": [{"method": k, "revenue": v} for k, v in by_payment_method.items()],
             "status_counts": status_counts,

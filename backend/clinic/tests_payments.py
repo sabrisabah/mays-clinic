@@ -228,3 +228,54 @@ class VisitPaymentStateTests(StaffClientMixin, TestCase):
         self.assertIsNone(all_rows[self.v_none.id]["invoice_id"])
         self.assertEqual(all_rows[self.v_paid.id]["invoice_id"], self.v_paid.invoices.get().id)
         self.assertEqual(self.client.get("/api/visits", {"payment": "bogus"}).status_code, 400)
+
+
+class RevenueCollectedTests(StaffClientMixin, TestCase):
+    def report(self, **params):
+        self.client.force_authenticate(self.doctor)
+        r = self.client.get("/api/reports/revenue", params)
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def pay(self, inv, amount, key):
+        self.client.force_authenticate(self.secretary)
+        r = self.act(inv, action="record_payment", payment_method="نقدا", amount_paid=amount, idempotency_key=key)
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_collected_vs_invoiced_periods(self):
+        from .visit_time import baghdad_today
+        last_month_day = baghdad_today().replace(day=1) - timedelta(days=5)
+        inv = self.invoice(total=200000)
+        Invoice.objects.filter(id=inv.id).update(created_at=datetime.combine(last_month_day, datetime.min.time(), tzinfo=BAGHDAD).replace(hour=12))
+        self.pay(inv, 200000, "late")
+        body = self.report()
+        self.assertEqual(body["collected"]["today"], 200000)
+        self.assertEqual(body["collected"]["this_month"], 200000)
+        self.assertEqual(body["invoiced"]["this_month"], 0)  # billed last month, collected this month
+        old = self.report(date_from=last_month_day.isoformat(), date_to=last_month_day.isoformat())
+        self.assertEqual((old["invoiced_in_range"], old["collected_in_range"]), (200000, 0))
+        self.assertIsNotNone(body["ledger_since"])
+
+    def test_refund_nets_collected_revenue(self):
+        inv = self.invoice(total=300000)
+        self.pay(inv, 300000, "p1")
+        self.client.force_authenticate(self.doctor)
+        self.act(inv, action="refund", reason="خطأ")
+        self.assertEqual(self.report()["collected"]["today"], 0)
+
+    def test_partial_payments_sum(self):
+        inv = self.invoice(total=300000)
+        self.pay(inv, 100000, "a")
+        self.pay(inv, 100000, "a")  # retried submit — counted once
+        self.pay(inv, 50000, "b")
+        self.assertEqual(self.report()["collected"]["today"], 150000)
+
+    def test_legacy_totals_unchanged(self):
+        inv = self.invoice(total=100000)
+        self.pay(inv, 100000, "x")
+        body = self.report()
+        self.assertEqual(set(body["totals"]), {"today", "this_week", "this_month", "this_year"})
+        self.assertEqual(body["totals"]["today"], 100000)
+
+    def test_ledger_since_null_without_transactions(self):
+        self.assertIsNone(self.report()["ledger_since"])
