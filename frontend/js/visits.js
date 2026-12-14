@@ -162,6 +162,7 @@
     .vb-sub { font-size:.72rem; color:var(--muted); }
     .vb-late { font-size:.72rem; color:var(--danger); font-weight:700; }
     .vb-actions { display:flex; flex-wrap:wrap; gap:5px; }
+    .vb-table td:first-child, .vb-table .badge { white-space:nowrap; }
     .vb-actions .btn { padding:5px 8px; font-size:.76rem; }
     .vb-scroll { overflow-x:auto; }
     .vb-modal-back { position:fixed; inset:0; background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; z-index:1000; }
