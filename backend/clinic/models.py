@@ -1106,3 +1106,84 @@ class TreatmentRecord(models.Model):
 
     def __str__(self):
         return f"{self.patient.file_number} - {self.rx_date}"
+
+
+class ClinicVisit(models.Model):
+    """One appointment or attendance for one patient — the attendance
+    record the dashboards count (design:
+    docs/superpowers/specs/2026-12-14-clinic-attendance-design.md).
+
+    Unlike Assessment (one row per patient, overwritten on every new
+    booking), a patient gets a new row per visit, so history is kept.
+    Write to it only through clinic/visits.py, which also keeps
+    Assessment mirrored for the reminders and older screens.
+
+    Time convention: `scheduled_at` follows booking.services.clinic_datetime
+    (the Baghdad wall-clock time stored as if it were UTC, same as
+    Assessment.visit_date); every *_at event timestamp below it is a real
+    UTC instant (timezone.now()). clinic/visit_time.py converts both."""
+    CONFIRMED, CHECKED_IN, IN_PROGRESS, COMPLETED = "confirmed", "checked_in", "in_progress", "completed"
+    NO_SHOW, CANCELLED, RESCHEDULED, NEEDS_REVIEW = "no_show", "cancelled", "rescheduled", "needs_review"
+    STATUS_CHOICES = [
+        (CONFIRMED, "مؤكد"), (CHECKED_IN, "وصل"), (IN_PROGRESS, "قيد المعاينة"), (COMPLETED, "مكتملة"),
+        (NO_SHOW, "لم يحضر"), (CANCELLED, "ملغى"), (RESCHEDULED, "مؤجل"), (NEEDS_REVIEW, "يحتاج مراجعة"),
+    ]
+    # Statuses that prove the patient actually attended.
+    ATTENDED = (CHECKED_IN, IN_PROGRESS, COMPLETED)
+    OPEN_ATTENDANCE = (CHECKED_IN, IN_PROGRESS)
+
+    SOURCE_WEBSITE, SOURCE_MANUAL, SOURCE_WALK_IN, SOURCE_HISTORICAL = "website", "manual", "walk_in", "historical"
+    SOURCE_CHOICES = [
+        (SOURCE_WEBSITE, "حجز إلكتروني"), (SOURCE_MANUAL, "حجز من العيادة"),
+        (SOURCE_WALK_IN, "بدون حجز"), (SOURCE_HISTORICAL, "بيانات سابقة"),
+    ]
+    TYPE_CLINIC, TYPE_ONLINE, TYPE_UNKNOWN = "clinic", "online", "unknown"
+    TYPE_CHOICES = [(TYPE_CLINIC, "زيارة العيادة"), (TYPE_ONLINE, "أونلاين"), (TYPE_UNKNOWN, "غير معروف")]
+
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="visits")
+    booking_request = models.ForeignKey("booking.BookingRequest", null=True, blank=True, on_delete=models.SET_NULL, related_name="visits")
+    scheduled_at = models.DateTimeField(null=True, blank=True)
+    visit_at = models.DateTimeField(null=True, blank=True)
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    checked_in_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=CONFIRMED, db_index=True)
+    source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default=SOURCE_MANUAL)
+    visit_type = models.CharField(max_length=10, choices=TYPE_CHOICES, default=TYPE_CLINIC)
+    cancellation_reason = models.CharField(max_length=255, blank=True, default="")
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancelled_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    no_show_at = models.DateTimeField(null=True, blank=True)
+    previous_visit = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="next_visits")
+    # Latest reason given for a manual status correction (full trail in AuditLogEntry).
+    status_note = models.CharField(max_length=255, blank=True, default="")
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-scheduled_at", "-created_at"]
+        verbose_name = "زيارة"
+        verbose_name_plural = "الزيارات"
+        constraints = [
+            # One upcoming appointment per patient — the same rule the
+            # reminders and Assessment mirror already assume.
+            models.UniqueConstraint(fields=["patient"], condition=models.Q(status="confirmed"),
+                                    name="visit_one_confirmed_per_patient"),
+            # One open attendance per patient — stops a double "المريض وصل".
+            models.UniqueConstraint(fields=["patient"], condition=models.Q(status__in=["checked_in", "in_progress"]),
+                                    name="visit_one_open_attendance_per_patient"),
+            # One live visit per online booking (rescheduled/cancelled history is fine).
+            models.UniqueConstraint(fields=["booking_request"],
+                                    condition=models.Q(booking_request__isnull=False) & ~models.Q(status__in=["rescheduled", "cancelled"]),
+                                    name="visit_one_live_per_booking"),
+        ]
+        indexes = [
+            models.Index(fields=["status", "scheduled_at"], name="visit_status_sched_idx"),
+            models.Index(fields=["status", "checked_in_at"], name="visit_status_checkin_idx"),
+            models.Index(fields=["patient", "scheduled_at"], name="visit_patient_sched_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.patient.file_number} - {self.get_status_display()}"

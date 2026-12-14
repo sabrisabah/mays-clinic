@@ -56,6 +56,12 @@ class BookingSettings(models.Model):
     appointment_minutes = models.PositiveSmallIntegerField(
         default=30, help_text="مدة الموعد بالدقائق — تُستخدم لفحص تعارض المواعيد"
     )
+    no_show_grace_minutes = models.PositiveSmallIntegerField(
+        default=30, help_text="مدة السماح بعد موعد المريض قبل السماح بتسجيله «لم يحضر»"
+    )
+    auto_no_show_enabled = models.BooleanField(
+        default=False, help_text="تحويل المواعيد المتأخرة تلقائياً إلى «لم يحضر» — معطّل حتى توافق إدارة العيادة"
+    )
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
 
