@@ -111,6 +111,8 @@ def schedule_visit(patient, scheduled_at, *, by, source=ClinicVisit.SOURCE_MANUA
     Attended visits are never touched."""
     _require_staff(by)
     _lock_patient_visits(patient)
+    if booking_request is not None and booking_request.visits.filter(status__in=ClinicVisit.ATTENDED).exists():
+        raise ValidationError({"detail": "المريض حضر موعد هذا الحجز — لحجز زيارة جديدة استخدمي «حفظ الموعد» من ملف المريض"})
     previous = None
     current = ClinicVisit.objects.filter(patient=patient, status=ClinicVisit.CONFIRMED).first()
     if current:

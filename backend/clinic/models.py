@@ -1174,10 +1174,16 @@ class ClinicVisit(models.Model):
             # One open attendance per patient — stops a double "المريض وصل".
             models.UniqueConstraint(fields=["patient"], condition=models.Q(status__in=["checked_in", "in_progress"]),
                                     name="visit_one_open_attendance_per_patient"),
-            # One live visit per online booking (rescheduled/cancelled history is fine).
+            # Per online booking: at most one upcoming appointment and at most
+            # one attendance. Missed / unresolved / rescheduled / cancelled
+            # visits are history, so a booking can be re-booked after them.
             models.UniqueConstraint(fields=["booking_request"],
-                                    condition=models.Q(booking_request__isnull=False) & ~models.Q(status__in=["rescheduled", "cancelled"]),
-                                    name="visit_one_live_per_booking"),
+                                    condition=models.Q(booking_request__isnull=False, status="confirmed"),
+                                    name="visit_one_confirmed_per_booking"),
+            models.UniqueConstraint(fields=["booking_request"],
+                                    condition=models.Q(booking_request__isnull=False,
+                                                       status__in=["checked_in", "in_progress", "completed"]),
+                                    name="visit_one_attendance_per_booking"),
         ]
         indexes = [
             models.Index(fields=["status", "scheduled_at"], name="visit_status_sched_idx"),

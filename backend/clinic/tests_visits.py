@@ -36,7 +36,7 @@ class VisitConstraintTests(TestCase):
             self._visit(ClinicVisit.COMPLETED, checked_in_at=timezone.now())
         self.assertEqual(ClinicVisit.objects.filter(patient=self.patient).count(), 3)
 
-    def test_booking_request_one_live_visit_but_rescheduled_history_allowed(self):
+    def test_booking_request_one_confirmed_and_one_attendance_history_allowed(self):
         from booking.models import BookingRequest
         req = BookingRequest.objects.create(
             idempotency_key="k1", full_name="x", age=30, phone="+9647700000001", governorate="بغداد",
@@ -44,10 +44,14 @@ class VisitConstraintTests(TestCase):
             patient=self.patient,
         )
         self._visit(ClinicVisit.RESCHEDULED, booking_request=req)
+        self._visit(ClinicVisit.NO_SHOW, booking_request=req)
         self._visit(ClinicVisit.CONFIRMED, booking_request=req, scheduled_at=timezone.now())
+        other = make_patient(2)
         with self.assertRaises(IntegrityError), transaction.atomic():
-            other = make_patient(2)
-            ClinicVisit.objects.create(patient=other, status=ClinicVisit.COMPLETED, booking_request=req)
+            ClinicVisit.objects.create(patient=other, status=ClinicVisit.CONFIRMED, booking_request=req)
+        ClinicVisit.objects.create(patient=other, status=ClinicVisit.COMPLETED, booking_request=req)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self._visit(ClinicVisit.CHECKED_IN, booking_request=req)
 
 
 class VisitTimeTests(TestCase):
@@ -518,3 +522,41 @@ class MarkNoShowsCommandTests(TestCase):
         self.assertEqual((self.late.status, self.soon.status), ("no_show", "confirmed"))
         from .models import AuditLogEntry
         self.assertTrue(AuditLogEntry.objects.filter(action="visit_no_show", actor__isnull=True).exists())
+
+
+class BookingRescheduleAfterOutcomeTests(VisitIntegrationTests):
+    """Final-review fix: rescheduling a booking after its visit was missed,
+    left unresolved, or attended."""
+
+    def _confirmed_past_booking(self):
+        req = self._booking()
+        self._act(req, action="confirm", date=self._day(2), time="10:00")
+        v = ClinicVisit.objects.get(booking_request=req)
+        v.scheduled_at = wall(days=-1)  # it happened yesterday
+        v.save()
+        return req, v
+
+    def test_booking_reschedule_after_no_show_allowed(self):
+        from .visits import mark_no_show
+        req, v = self._confirmed_past_booking()
+        mark_no_show(v, by=self.secretary)
+        r = self._act(req, action="reschedule", date=self._day(3), time="12:00")
+        self.assertEqual(r.status_code, 200, r.content)
+        statuses = sorted(ClinicVisit.objects.filter(booking_request=req).values_list("status", flat=True))
+        self.assertEqual(statuses, ["confirmed", "no_show"])
+
+    def test_booking_reschedule_after_unresolved_past_visit(self):
+        req, v = self._confirmed_past_booking()
+        r = self._act(req, action="reschedule", date=self._day(3), time="12:00")
+        self.assertEqual(r.status_code, 200, r.content)
+        v.refresh_from_db()
+        self.assertEqual(v.status, "needs_review")
+        self.assertTrue(ClinicVisit.objects.filter(booking_request=req, status="confirmed").exists())
+
+    def test_booking_reschedule_after_attendance_refused(self):
+        from .visits import check_in
+        req, v = self._confirmed_past_booking()
+        check_in(self.patient, by=self.secretary, visit_id=v.id)
+        r = self._act(req, action="reschedule", date=self._day(3), time="12:00")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertEqual(ClinicVisit.objects.filter(booking_request=req).count(), 1)

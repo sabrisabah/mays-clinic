@@ -43,7 +43,7 @@ class Migration(migrations.Migration):
                 'verbose_name_plural': 'الزيارات',
                 'ordering': ['-scheduled_at', '-created_at'],
                 'indexes': [models.Index(fields=['status', 'scheduled_at'], name='visit_status_sched_idx'), models.Index(fields=['status', 'checked_in_at'], name='visit_status_checkin_idx'), models.Index(fields=['patient', 'scheduled_at'], name='visit_patient_sched_idx')],
-                'constraints': [models.UniqueConstraint(condition=models.Q(('status', 'confirmed')), fields=('patient',), name='visit_one_confirmed_per_patient'), models.UniqueConstraint(condition=models.Q(('status__in', ['checked_in', 'in_progress'])), fields=('patient',), name='visit_one_open_attendance_per_patient'), models.UniqueConstraint(condition=models.Q(('booking_request__isnull', False), models.Q(('status__in', ['rescheduled', 'cancelled']), _negated=True)), fields=('booking_request',), name='visit_one_live_per_booking')],
+                'constraints': [models.UniqueConstraint(condition=models.Q(('status', 'confirmed')), fields=('patient',), name='visit_one_confirmed_per_patient'), models.UniqueConstraint(condition=models.Q(('status__in', ['checked_in', 'in_progress'])), fields=('patient',), name='visit_one_open_attendance_per_patient'), models.UniqueConstraint(condition=models.Q(('booking_request__isnull', False), ('status', 'confirmed')), fields=('booking_request',), name='visit_one_confirmed_per_booking'), models.UniqueConstraint(condition=models.Q(('booking_request__isnull', False), ('status__in', ['checked_in', 'in_progress', 'completed'])), fields=('booking_request',), name='visit_one_attendance_per_booking')],
             },
         ),
     ]
