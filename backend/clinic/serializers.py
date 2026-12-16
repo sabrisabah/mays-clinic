@@ -23,9 +23,11 @@ class RegisterSerializer(serializers.Serializer):
     """Public registration — always creates a PATIENT account, identified by
     phone number (not email). Doctor accounts are provisioned separately via
     Django admin / seed_doctor command and keep logging in with email."""
+    # Optional at registration — the secretary may not have it on hand yet.
+    # Still digits-only when given.
     national_id = serializers.RegexField(
-        regex=r"^\d{1,20}$", max_length=20,
-        error_messages={"invalid": "رقم البطاقة الموحدة يجب أن يتكون من أرقام فقط", "blank": "رقم البطاقة الموحدة مطلوب"},
+        regex=r"^\d{1,20}$", max_length=20, required=False, allow_blank=True, default="",
+        error_messages={"invalid": "رقم البطاقة الموحدة يجب أن يتكون من أرقام فقط"},
     )
     name_first = serializers.CharField(max_length=50)
     name_father = serializers.CharField(max_length=50)
@@ -47,7 +49,10 @@ class RegisterSerializer(serializers.Serializer):
 
     def validate_national_id(self, value):
         value = value.strip()
-        if Patient.objects.filter(national_id=value).exists():
+        # Blank is allowed (not provided) — only check for a collision when
+        # an actual number was given, otherwise every blank-national_id
+        # patient after the first would wrongly look like a duplicate.
+        if value and Patient.objects.filter(national_id=value).exists():
             raise serializers.ValidationError("رقم البطاقة الموحدة مسجّل مسبقاً لمريض آخر")
         return value
 

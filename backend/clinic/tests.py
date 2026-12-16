@@ -739,3 +739,51 @@ class InvoiceWhatsAppSendTests(TestCase):
         self.invoice.patient.user.save(update_fields=["phone"])
         r = self.client.post(f"/api/invoices/{self.invoice.id}/action", {"action": "send_whatsapp"}, format="json")
         self.assertEqual(r.status_code, 400)
+
+
+class RegisterNationalIdOptionalTests(TestCase):
+    """Secretary/doctor staff registration (POST /api/auth/register): the
+    unified ID card number (national_id) must stay digits-only when given,
+    but must not be required — the secretary can leave it blank and
+    registration still completes."""
+
+    def setUp(self):
+        self.secretary = User.objects.create_user("sec2@test.local", "x", full_name="Sec", role="secretary")
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _payload(self, **overrides):
+        payload = {
+            "name_first": "سارة", "name_father": "أحمد", "age": 30, "gender": "أنثى",
+            "phone": "07709990001", "visit_date": date.today().isoformat(), "password": "1234",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_registration_succeeds_with_blank_national_id(self):
+        r = self.client.post("/api/auth/register", self._payload(national_id=""), format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        patient = Patient.objects.get(user__phone="07709990001")
+        self.assertEqual(patient.national_id, "")
+
+    def test_registration_succeeds_with_national_id_omitted(self):
+        payload = self._payload(phone="07709990002")
+        r = self.client.post("/api/auth/register", payload, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+
+    def test_two_patients_can_both_have_blank_national_id(self):
+        r1 = self.client.post("/api/auth/register", self._payload(phone="07709990003", national_id=""), format="json")
+        r2 = self.client.post("/api/auth/register", self._payload(phone="07709990004", national_id=""), format="json")
+        self.assertEqual(r1.status_code, 201, r1.content)
+        self.assertEqual(r2.status_code, 201, r2.content)
+
+    def test_non_digit_national_id_still_rejected(self):
+        r = self.client.post("/api/auth/register", self._payload(phone="07709990005", national_id="abc"), format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("national_id", r.data)
+
+    def test_duplicate_non_blank_national_id_still_rejected(self):
+        self.client.post("/api/auth/register", self._payload(phone="07709990006", national_id="555666"), format="json")
+        r = self.client.post("/api/auth/register", self._payload(phone="07709990007", national_id="555666"), format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("national_id", r.data)
