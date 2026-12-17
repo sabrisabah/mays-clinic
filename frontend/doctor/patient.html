@@ -71,16 +71,21 @@
   }
   .patient-sidebar .field-row input,
   .patient-sidebar .field-row select {
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 8px 12px;
+    border: 1.5px solid #b0b4b4;
+    border-radius: 18px;
+    padding: 8px 14px;
     font-size: .92rem;
     background: #fff;
     color: var(--text);
     text-align: center;
     width: 100%;
   }
-  .patient-sidebar .field-row input:disabled { background: #f4f6f4; color: var(--muted); }
+  .patient-sidebar .field-row input:focus,
+  .patient-sidebar .field-row select:focus {
+    border-color: var(--primary);
+    outline: none;
+  }
+  .patient-sidebar .field-row input:disabled { background: #f4f6f4; color: var(--muted); border-color: #d6d9d9; }
   .patient-sidebar .field-icon { font-size: 1rem; }
   .patient-sidebar .pair-row { display: flex; gap: 12px; }
   .patient-sidebar .pair-row .field-row { flex: 1; margin-bottom: 12px; }
