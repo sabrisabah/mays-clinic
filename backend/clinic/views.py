@@ -376,11 +376,18 @@ class AssessmentView(APIView):
 
         # "الوزن الحالي" becomes a permanent baseline the moment it's first
         # saved with a non-zero value — it's the starting weight for the
-        # treatment goal, so from then on NOBODY (not even the doctor) can
-        # change it through this endpoint; it just displays going forward.
-        if assessment.current_weight and "current_weight" in data and data["current_weight"] != assessment.current_weight:
+        # treatment goal, so from then on the secretary and the patient can
+        # no longer change it through this endpoint; it just displays for
+        # them going forward. The doctor can still correct it (e.g. a wrong
+        # baseline that was entered by mistake).
+        if (
+            assessment.current_weight
+            and "current_weight" in data
+            and data["current_weight"] != assessment.current_weight
+            and request.user.role != "doctor"
+        ):
             raise PermissionDenied(
-                "الوزن الحالي أصبح ثابتاً منذ أول حفظ له ولا يمكن تعديله لاحقاً من أي مستخدم — "
+                "الوزن الحالي أصبح ثابتاً منذ أول حفظ له ولا يمكن تعديله إلا من قبل الطبيب — "
                 "هو وزن البداية عند تحديد الهدف العلاجي."
             )
 

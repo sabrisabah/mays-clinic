@@ -230,10 +230,8 @@
             <label class="radio-item"><input type="radio" name="goal_type" value="تثبيت"> تثبيت</label>
             <label class="radio-item"><input type="radio" name="goal_type" value="تحسين صحي"> تحسين صحي</label>
           </div>
-          <div class="pair-row">
-            <div class="field-row"><label><span class="field-icon">⚖️</span> الوزن الحالي</label><input type="number" step="0.1" id="current_weight"></div>
-            <div class="field-row"><label><span class="field-icon">🏁</span> الوزن المستهدف</label><input type="number" step="0.1" id="target_weight"></div>
-          </div>
+          <div class="field-row"><label><span class="field-icon">⚖️</span> الوزن الحالي</label><input type="number" step="0.1" id="current_weight"></div>
+          <div class="field-row"><label><span class="field-icon">🏁</span> الوزن المستهدف</label><input type="number" step="0.1" id="target_weight"></div>
           <span id="currentWeightLockedNote" style="display:none; font-size:.78rem; color:var(--muted);">🔒 ثابت منذ أول حفظ — وزن البداية عند تحديد الهدف، لا يتغير لاحقاً.</span>
           <div class="field-row">
             <label><span class="field-icon">⏳</span> المدة المتوقعة</label>
@@ -1542,9 +1540,11 @@ async function loadAssessment() {
   document.getElementById("goal_duration_unit").disabled = goalSectionLockedForRole;
 
   // current_weight becomes a permanent baseline after its first non-zero
-  // save — locked for EVERY role (including the doctor) from then on,
-  // independent of the secretary-only goal-section lock above.
-  currentWeightPermanentlyLocked = !!a.current_weight;
+  // save — locked for the secretary (and the patient) from then on,
+  // independent of the secretary-only goal-section lock above. The doctor
+  // can still adjust it (e.g. correcting a wrong baseline), matching the
+  // relaxed backend rule in AssessmentView.put.
+  currentWeightPermanentlyLocked = role !== "doctor" && !!a.current_weight;
   document.getElementById("current_weight").disabled = goalSectionLockedForRole || currentWeightPermanentlyLocked;
   document.getElementById("currentWeightLockedNote").style.display = currentWeightPermanentlyLocked ? "" : "none";
 }
