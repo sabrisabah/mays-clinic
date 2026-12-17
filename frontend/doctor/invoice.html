@@ -20,6 +20,7 @@
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <a href="invoices.html" class="btn small secondary">&rarr; كل الفواتير</a>
+          <a href="#" id="backToPatientLink" class="btn small secondary" style="display:none;">&rarr; رجوع لنفس المريض</a>
           <span id="navLinks"></span>
         </div>
         <div>
@@ -314,6 +315,11 @@ function renderInvoice() {
   badge.className = "badge " + statusBadgeClass(inv.payment_status);
   document.getElementById("invPatientName").textContent = inv.patient_name;
   document.getElementById("invPatientFile").textContent = inv.patient_file_number;
+  const backLink = document.getElementById("backToPatientLink");
+  if (inv.patient) {
+    backLink.href = `patient.html?id=${inv.patient}`;
+    backLink.style.display = "";
+  }
   document.getElementById("invCreatedAt").textContent = fmtDate(inv.created_at);
   renderVisitLink(inv);
   document.getElementById("invWhatsAppSentAt").textContent = inv.whatsapp_sent_at ? ` — آخر إرسال واتساب: ${fmtDate(inv.whatsapp_sent_at)}` : "";
