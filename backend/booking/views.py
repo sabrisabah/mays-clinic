@@ -22,7 +22,8 @@ from clinic import serializers as clinic_sz
 from clinic import visits
 from clinic.models import Assessment, ClinicVisit, Patient, User
 from clinic.permissions import IsClinicStaff, IsDoctor
-from clinic.utils import next_file_number
+from clinic.credentials import send_new_patient_credentials
+from clinic.utils import generate_patient_password, next_file_number
 
 from . import serializers as sz
 from .models import (BookingRequest, BookingRequestEvent, BookingSettings, BookingSettingsChangeLog,
@@ -483,12 +484,15 @@ class StaffBookingActionView(_StaffView):
         reg.is_valid(raise_exception=True)
         d = reg.validated_data
         full_name = " ".join(x for x in [d["name_first"], d["name_father"], d.get("name_grandfather", "")] if x).strip()
+        # PIN is generated here and sent to the patient over WhatsApp, same
+        # as the registration page — the secretary no longer types one.
+        password = generate_patient_password()
         last_error = None
         for _ in range(5):
             try:
                 with transaction.atomic():
                     user = User.objects.create_user(
-                        email=f"patient-{d['phone']}@mays.local", password=d["password"],
+                        email=f"patient-{d['phone']}@mays.local", password=password,
                         full_name=full_name, phone=d["phone"], role="patient",
                     )
                     patient = Patient.objects.create(
@@ -507,7 +511,7 @@ class StaffBookingActionView(_StaffView):
         req.patient = patient
         req.save()
         _event(req, "patient_created", f"أُنشئ ملف مريض جديد: {patient.file_number}", request.user)
-        return {"created_patient_password_hint": "سلّمي كلمة المرور للمريض كما في صفحة التسجيل"}
+        return send_new_patient_credentials(request.user, patient, full_name, password)
 
     # --- confirm / cancel / reschedule ---
     def _book(self, request, req, *, rescheduling):

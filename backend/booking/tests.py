@@ -240,14 +240,17 @@ class BookingTests(TestCase):
         req = self._req()
         r = self.act(req, action="create_patient", patient={
             "name_first": "سارة", "name_father": "أحمد", "name_grandfather": "علي", "national_id": "199012345678",
-            "gender": "أنثى", "age": 28, "phone": "07701234567", "password": "4321"})
+            "gender": "أنثى", "age": 28, "phone": "07701234567"})
         self.assertEqual(r.status_code, 200, r.content)
         p = Patient.objects.get(national_id="199012345678")
         self.assertEqual(p.user.phone, "07701234567")
         self.assertEqual(p.address, "بغداد — الكرادة")
         self.assertTrue(hasattr(p, "assessment"))
         self.assertFalse(p.assessment.appointment_booked)
-        self.assertTrue(p.user.check_password("4321"))
+        # PIN is generated server-side; with no WhatsApp bridge configured in
+        # tests the send fails and the PIN comes back as the fallback.
+        self.assertFalse(r.json()["whatsapp_sent"])
+        self.assertTrue(p.user.check_password(r.json()["temp_password"]))
 
     # 10 + 11
     def test_online_needs_verified_payment_then_confirm_and_conflicts(self):

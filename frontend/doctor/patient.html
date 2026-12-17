@@ -241,6 +241,7 @@
   /* bigger BMI/WHR tiles */
   .patient-layout.single-column .patient-sidebar .stat-tiles { max-width: 420px; gap: 16px; margin: 10px auto 4px; }
   .patient-layout.single-column .patient-sidebar .stat-tile { padding: 14px 10px; border-radius: 12px; }
+  .patient-layout.single-column .patient-sidebar .stat-tile .badge { white-space: nowrap; }
   .patient-layout.single-column .patient-sidebar .stat-tile .stat-icon { display: none; }
   .patient-layout.single-column .patient-sidebar .stat-tile .stat-label { font-size: .9rem; color: var(--text); font-weight: 700; }
   .patient-layout.single-column .patient-sidebar .stat-tile .stat-value { font-size: 1.6rem; margin: 4px 0 6px; }
@@ -1300,6 +1301,11 @@ if (role === "secretary") {
   document.querySelectorAll(".tab-link").forEach((link) => {
     if (SECRETARY_HIDDEN_TABS.includes(link.dataset.tab)) link.style.display = "none";
   });
+  // The unified ID card number (رقم البطاقة الموحدة) is never shown to the
+  // secretary. Only the row is hidden — the input stays in the form with
+  // the loaded value, so her saves send it back unchanged instead of
+  // wiping it.
+  document.getElementById("national_id").closest(".field-row").style.display = "none";
   // Relocate (not duplicate) the existing Mounjaro/Progress panels and the
   // existing read-only-for-secretary prescription card into the new
   // consolidated tab, so there is exactly one copy of each element/ID on
