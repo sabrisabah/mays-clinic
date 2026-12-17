@@ -39,6 +39,10 @@ class RegisterSerializer(serializers.Serializer):
     occupation = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
     weight = serializers.FloatField(required=False, min_value=0, default=0)
     height = serializers.FloatField(required=False, min_value=0, default=0)
+    # Optional circumferences in cm — saved straight into the patient's
+    # assessment so they show (and stay editable) in the profile.
+    waist = serializers.FloatField(required=False, min_value=0, default=0)
+    hip = serializers.FloatField(required=False, min_value=0, default=0)
     visit_date = serializers.DateField()
     visit_time = serializers.TimeField(required=False, allow_null=True, default=None)
     # No `password` field: the account's PIN is generated server-side and

@@ -120,6 +120,10 @@ class RegisterView(APIView):
         weight = data.get("weight", 0) or 0
         height = normalize_height_m(data.get("height", 0))
         bmi, bmi_class = compute_bmi(weight, height)
+        waist = data.get("waist", 0) or 0
+        hip = data.get("hip", 0) or 0
+        whr = compute_whr(waist, hip)
+        whr_class = compute_whr_class(whr, data["gender"])
 
         # next_file_number() derives the next file number from a plain
         # Patient.objects.count(), which is unsafe if two registrations land
@@ -159,6 +163,7 @@ class RegisterView(APIView):
                     Assessment.objects.create(
                         patient=patient, visit_date=visit_datetime,
                         weight=weight, height=height, bmi=bmi, bmi_class=bmi_class,
+                        waist=waist, hip=hip, whr=whr, whr_class=whr_class,
                     )
                 break
             except IntegrityError as exc:
