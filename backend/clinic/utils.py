@@ -1,3 +1,17 @@
+import secrets
+
+
+def generate_patient_password():
+    """Random 6-digit numeric PIN for a new patient account, generated
+    server-side and sent to the patient over WhatsApp right after
+    registration (see clinic.views.RegisterView) — the secretary never
+    sees or chooses it. Uses `secrets` (not `random`) since this becomes a
+    real login credential, not a UI nicety. Zero-padded so it's always
+    exactly 6 digits (e.g. "004213"), satisfying the same "digits only,
+    4+ chars" shape the login form has always accepted."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
 def normalize_height_m(height):
     """Store/compute height in meters. Values > 3 are treated as centimeters
     (clinic staff commonly type 170 instead of 1.70)."""

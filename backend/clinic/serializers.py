@@ -41,11 +41,10 @@ class RegisterSerializer(serializers.Serializer):
     height = serializers.FloatField(required=False, min_value=0, default=0)
     visit_date = serializers.DateField()
     visit_time = serializers.TimeField(required=False, allow_null=True, default=None)
-    password = serializers.RegexField(
-        regex=r"^\d{4,}$",
-        write_only=True,
-        error_messages={"invalid": "كلمة المرور يجب أن تتكون من أرقام فقط (4 أرقام على الأقل)"},
-    )
+    # No `password` field: the account's PIN is generated server-side and
+    # sent to the patient over WhatsApp — see clinic.views.RegisterView and
+    # clinic.utils.generate_patient_password. The secretary never sets or
+    # sees it, so it has nothing to submit here.
 
     def validate_national_id(self, value):
         value = value.strip()

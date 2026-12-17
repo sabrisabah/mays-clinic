@@ -43,8 +43,10 @@ from .utils import (
     next_invoice_number,
     log_action,
     macros_from_percentages,
+    generate_patient_password,
     PEDIATRIC_AGE_CUTOFF,
 )
+from reminders.services.whatsapp import send_via_bridge, normalize_phone, WhatsAppServiceError
 from . import serializers as sz
 from .services.nutrition_ai import get_nutrition_ai_provider
 from .services.nutrition_ai.base import NutritionAIError
@@ -84,7 +86,17 @@ class RegisterView(APIView):
     secretary, or the doctor) may create the account, so an anonymous or
     patient-role request is rejected (401/403). Doctor accounts are created
     by clinic staff via /admin or the seed_doctor command and keep using
-    email."""
+    email.
+
+    The PIN itself is never typed by the secretary: it's generated here
+    (generate_patient_password) and sent to the patient directly over
+    WhatsApp right after the account is created, so the secretary has no
+    way to see or choose it either. If the WhatsApp send fails (bridge
+    down, bad/missing phone, etc.) the registration itself still succeeds
+    — losing a brand-new patient record over a messaging hiccup would be
+    worse than the inconvenience — but the response then includes the
+    generated PIN so the secretary can relay it to the patient herself as
+    a fallback."""
     permission_classes = [IsAuthenticated, IsClinicStaff]
 
     def post(self, request):
@@ -119,6 +131,7 @@ class RegisterView(APIView):
         # created but orphaned — no Patient/Assessment — and every retry
         # with the same phone number then fails validation instead of
         # actually completing the registration).
+        generated_password = generate_patient_password()
         user = patient = None
         last_error = None
         for _attempt in range(5):
@@ -126,7 +139,7 @@ class RegisterView(APIView):
                 with transaction.atomic():
                     user = User.objects.create_user(
                         email=placeholder_email,
-                        password=data["password"],
+                        password=generated_password,
                         full_name=full_name,
                         phone=data["phone"],
                         role="patient",
@@ -155,12 +168,43 @@ class RegisterView(APIView):
         else:
             raise last_error
 
+        # Send the generated PIN to the patient over WhatsApp — this is a
+        # best-effort notification, not a condition of registration
+        # succeeding, so any failure here is caught and reported back
+        # instead of rolling back the account that was just created.
+        whatsapp_sent = False
+        whatsapp_error = None
+        try:
+            to_phone = normalize_phone(patient.user.phone)
+            send_via_bridge(
+                to_phone,
+                f"مرحباً {full_name}،\n"
+                f"تم تسجيلك في نظام عيادة دكتورة ميس الربيعي.\n"
+                f"رقم الهاتف: {patient.user.phone}\n"
+                f"كلمة المرور: {generated_password}",
+            )
+            whatsapp_sent = True
+        except WhatsAppServiceError as exc:
+            whatsapp_error = exc.user_message
+            log_action(
+                request.user, "patient_registered_whatsapp_failed",
+                detail=f"مريض #{patient.file_number} ({patient.user.phone}): {whatsapp_error}",
+            )
+
         # No login token is issued: the caller is clinic staff creating an
         # account for someone else, not the patient signing in.
-        return Response(
-            {"patient_id": patient.id, "role": user.role, "full_name": user.full_name},
-            status=status.HTTP_201_CREATED,
-        )
+        response_data = {
+            "patient_id": patient.id, "role": user.role, "full_name": user.full_name,
+            "whatsapp_sent": whatsapp_sent,
+        }
+        if not whatsapp_sent:
+            # Fallback only: the secretary no longer has a password field in
+            # the registration form, so if the WhatsApp message didn't go
+            # out she needs the PIN to relay it to the patient some other
+            # way (phone call, in person, etc.).
+            response_data["temp_password"] = generated_password
+            response_data["whatsapp_error"] = whatsapp_error
+        return Response(response_data, status=status.HTTP_201_CREATED)
 
 
 class LoginView(APIView):
