@@ -103,17 +103,17 @@
     color: #fff;
   }
 
-  .patient-sidebar .stat-tiles { display: flex; gap: 12px; margin: 4px 0 14px; }
+  .patient-sidebar .stat-tiles { display: flex; gap: 8px; margin: 4px 0 12px; max-width: 220px; }
   .patient-sidebar .stat-tile {
     flex: 1;
     background: var(--primary-light);
-    border-radius: var(--radius);
-    padding: 12px;
+    border-radius: 10px;
+    padding: 6px 8px;
     text-align: center;
   }
-  .patient-sidebar .stat-tile .stat-icon { font-size: 1.1rem; }
-  .patient-sidebar .stat-tile .stat-label { font-size: .8rem; color: var(--muted); font-weight: 600; margin: 2px 0; }
-  .patient-sidebar .stat-tile .stat-value { font-size: 1.3rem; font-weight: 700; color: var(--primary-dark); margin-bottom: 4px; }
+  .patient-sidebar .stat-tile .stat-icon { font-size: .85rem; }
+  .patient-sidebar .stat-tile .stat-label { font-size: .68rem; color: var(--muted); font-weight: 600; margin: 1px 0; }
+  .patient-sidebar .stat-tile .stat-value { font-size: .95rem; font-weight: 700; color: var(--primary-dark); margin-bottom: 2px; }
 
   .patient-sidebar .sidebar-save-btn { width: 100%; justify-content: center; }
 
@@ -188,22 +188,17 @@
         <div class="field-row"><label><span class="field-icon">📍</span> العنوان</label><input type="text" id="address"></div>
         <div class="field-row"><label><span class="field-icon">💼</span> المهنة</label><input type="text" id="occupation"></div>
         <div class="field-row"><label><span class="field-icon">🗓️</span> تاريخ الزيارة الأولى</label><input type="text" id="firstVisitDate" disabled></div>
-        <div class="btn-row"><button type="submit" class="btn sidebar-save-btn">💾 حفظ المعلومات الشخصية</button></div>
-      </form>
 
-      <form id="anthroGoalForm">
         <h3 class="sidebar-section-title">📊 القياسات الجسمية</h3>
         <p class="sidebar-hint">
-          الوزن والطول ومحيط الخصر ومحيط الورك تُدخل من مربع "المعلومات الشخصية" أعلاه — تظهر هنا فقط نتائج BMI/WHR.
+          تظهر هنا نتائج BMI/WHR المحسوبة من الطول والوزن ومحيط الخصر ومحيط الورك أدناه.
         </p>
         <div class="pair-row">
           <div class="field-row"><label><span class="field-icon">📏</span> الطول (سم)</label><input type="number" step="0.1" id="height" placeholder="170" required></div>
           <div class="field-row"><label><span class="field-icon">⚖️</span> الوزن (كغم)</label><input type="number" step="0.1" id="weight" required></div>
         </div>
-        <div class="pair-row">
-          <div class="field-row"><label><span class="field-icon">📐</span> محيط الخصر (سم)</label><input type="number" step="0.1" id="waist"></div>
-          <div class="field-row"><label><span class="field-icon">📐</span> محيط الورك (سم)</label><input type="number" step="0.1" id="hip"></div>
-        </div>
+        <div class="field-row"><label><span class="field-icon">📐</span> محيط الخصر (سم)</label><input type="number" step="0.1" id="waist"></div>
+        <div class="field-row"><label><span class="field-icon">⭕</span> محيط الورك (سم)</label><input type="number" step="0.1" id="hip"></div>
         <div class="stat-tiles">
           <div class="stat-tile">
             <div class="stat-icon">🧍</div>
@@ -247,7 +242,7 @@
             </div>
           </div>
         </div>
-        <div class="btn-row"><button type="submit" class="btn sidebar-save-btn">💾 حفظ القياسات والهدف العلاجي</button></div>
+        <div class="btn-row"><button type="submit" class="btn sidebar-save-btn">💾 حفظ البيانات</button></div>
       </form>
       </aside>
 
@@ -3595,11 +3590,10 @@ async function deleteNote(noteId) {
   } catch (err) { showMsg(msgEl, err.message, "error"); }
 }
 
-// Shared by both profileForm (وزن/طول live there now) and anthroGoalForm
-// (waist/hip/goal live there) — both forms submit the same 8-field
-// assessment payload so neither save action can blank out the other's
-// fields (weight/height moved into "المعلومات الشخصية" per secretary
-// request; see id="weight"/id="height" in the profile sidebar above).
+// Called from the single unified profileForm submit handler below (the
+// sidebar now has one save button for everything — doctor request,
+// 2026-12-17). Builds the 8-field assessment payload from the measurements/
+// goal inputs, which live in the same form as the personal-info fields.
 async function saveAnthroGoal() {
   const payload = {
     weight: parseFloat(document.getElementById("weight").value) || 0,
@@ -3637,16 +3631,7 @@ document.getElementById("profileForm").addEventListener("submit", async (e) => {
     });
     document.getElementById("patientTitle").textContent = result.full_name;
     await saveAnthroGoal();
-    showMsg(msgEl, "تم حفظ المعلومات الشخصية ✅", "success");
-  } catch (err) { showMsg(msgEl, err.message, "error"); }
-});
-
-document.getElementById("anthroGoalForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  hideMsg(msgEl);
-  try {
-    await saveAnthroGoal();
-    showMsg(msgEl, "تم حفظ القياسات والهدف العلاجي ✅", "success");
+    showMsg(msgEl, "تم حفظ البيانات ✅", "success");
   } catch (err) { showMsg(msgEl, err.message, "error"); }
 });
 
