@@ -362,13 +362,18 @@
           <span id="currentWeightLockedNote" style="display:none; font-size:.78rem; color:var(--muted);">🔒 ثابت منذ أول حفظ — وزن البداية عند تحديد الهدف، لا يتغير لاحقاً.</span>
           <div class="field-row">
             <label><span class="field-icon">⏳</span> المدة المتوقعة</label>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <div class="radio-row" id="goalDurationUnitGroup">
+            <div id="goalDurationControl" style="display:flex; gap:8px;">
+              <select id="goal_duration_unit" style="flex:1;">
+                <option value="يوم">يوم</option>
+                <option value="أسبوع">أسبوع</option>
+                <option value="شهر">شهر</option>
+              </select>
+              <div class="radio-row" id="goalDurationUnitGroup" style="display:none;">
                 <label class="radio-item"><input type="radio" name="goal_duration_unit" value="يوم" checked> يوم</label>
                 <label class="radio-item"><input type="radio" name="goal_duration_unit" value="أسبوع"> أسبوع</label>
                 <label class="radio-item"><input type="radio" name="goal_duration_unit" value="شهر"> شهر</label>
               </div>
-              <input type="number" min="1" id="goal_duration_value" placeholder="العدد">
+              <input type="number" min="1" id="goal_duration_value" style="flex:1;" placeholder="العدد">
             </div>
           </div>
         </div>
@@ -1306,6 +1311,11 @@ if (role === "secretary") {
   // the loaded value, so her saves send it back unchanged instead of
   // wiping it.
   document.getElementById("national_id").closest(".field-row").style.display = "none";
+  // Expected-duration unit: option pills instead of the doctor's dropdown,
+  // stacked above the number input.
+  document.getElementById("goal_duration_unit").style.display = "none";
+  document.getElementById("goalDurationUnitGroup").style.display = "";
+  document.getElementById("goalDurationControl").style.flexDirection = "column";
   // Relocate (not duplicate) the existing Mounjaro/Progress panels and the
   // existing read-only-for-secretary prescription card into the new
   // consolidated tab, so there is exactly one copy of each element/ID on
@@ -1548,16 +1558,20 @@ function setGoalDuration(value) {
   const match = str.match(/^(\d+)\s*(.+)$/);
   if (match && units.includes(match[2].trim())) {
     document.getElementById("goal_duration_value").value = match[1];
+    document.getElementById("goal_duration_unit").value = match[2].trim();
     setRadioValue("goal_duration_unit", match[2].trim());
   } else {
     document.getElementById("goal_duration_value").value = "";
-    setRadioValue("goal_duration_unit", "يوم");
   }
 }
 function getGoalDuration() {
   const val = document.getElementById("goal_duration_value").value.trim();
+  // Secretary picks the unit from option pills, the doctor from the
+  // dropdown (see the role==="secretary" block that swaps them).
   const checked = document.querySelector('input[name="goal_duration_unit"]:checked');
-  const unit = checked ? checked.value : "يوم";
+  const unit = role === "secretary"
+    ? (checked ? checked.value : "يوم")
+    : document.getElementById("goal_duration_unit").value;
   return val ? `${val} ${unit}` : "";
 }
 function escapeHtml(s) {
@@ -1671,6 +1685,7 @@ async function loadAssessment() {
   goalSectionLockedForRole = role === "secretary" && a.goal_locked;
   document.getElementById("goalLockedNote").style.display = goalSectionLockedForRole ? "" : "none";
   document.querySelectorAll("#goalSectionFields input").forEach((el) => { el.disabled = goalSectionLockedForRole; });
+  document.getElementById("goal_duration_unit").disabled = goalSectionLockedForRole;
 
   // current_weight becomes a permanent baseline after its first non-zero
   // save — locked for the secretary (and the patient) from then on,
