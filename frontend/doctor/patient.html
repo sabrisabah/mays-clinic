@@ -20,6 +20,111 @@
     max-height: calc(100vh - 24px);
     overflow-y: auto;
   }
+
+  /* Unified sidebar "card" look + icon-labeled field rows, pill-style
+     radios, and BMI/WHR stat tiles — scoped to .patient-sidebar only, so
+     the assessment tab's own .radio-row/.radio-item groups elsewhere on
+     this page are untouched (doctor's requested layout, 2026-12-17). */
+  .patient-sidebar {
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 18px;
+  }
+  .patient-sidebar .sidebar-section-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 1rem;
+    color: var(--primary-dark);
+    margin: 22px 0 14px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
+  }
+  .patient-sidebar form:first-child .sidebar-section-title:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+  .patient-sidebar .sidebar-hint {
+    color: var(--muted);
+    font-size: .82rem;
+    margin: 0 0 12px;
+  }
+  .patient-sidebar .field-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .patient-sidebar .field-row > label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .85rem;
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .patient-sidebar .field-row > input,
+  .patient-sidebar .field-row > select,
+  .patient-sidebar .field-row > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .patient-sidebar .field-row input,
+  .patient-sidebar .field-row select {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: .92rem;
+    background: #fff;
+    color: var(--text);
+    text-align: center;
+    width: 100%;
+  }
+  .patient-sidebar .field-row input:disabled { background: #f4f6f4; color: var(--muted); }
+  .patient-sidebar .field-icon { font-size: 1rem; }
+  .patient-sidebar .pair-row { display: flex; gap: 12px; }
+  .patient-sidebar .pair-row .field-row { flex: 1; margin-bottom: 12px; }
+
+  .patient-sidebar .radio-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .patient-sidebar .radio-item {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 6px 14px;
+    font-size: .85rem;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .patient-sidebar .radio-item input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .patient-sidebar .radio-item:has(input:checked) {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+
+  .patient-sidebar .stat-tiles { display: flex; gap: 12px; margin: 4px 0 14px; }
+  .patient-sidebar .stat-tile {
+    flex: 1;
+    background: var(--primary-light);
+    border-radius: var(--radius);
+    padding: 12px;
+    text-align: center;
+  }
+  .patient-sidebar .stat-tile .stat-icon { font-size: 1.1rem; }
+  .patient-sidebar .stat-tile .stat-label { font-size: .8rem; color: var(--muted); font-weight: 600; margin: 2px 0; }
+  .patient-sidebar .stat-tile .stat-value { font-size: 1.3rem; font-weight: 700; color: var(--primary-dark); margin-bottom: 4px; }
+
+  .patient-sidebar .sidebar-save-btn { width: 100%; justify-content: center; }
+
+  /* The secretary view reverts #tab-profile to an ordinary single-column
+     tab (see the role==="secretary" branch below) — drop the card chrome
+     there so it matches every other plain tab panel. */
+  .patient-layout.single-column .patient-sidebar {
+    background: none;
+    box-shadow: none;
+    padding: 0;
+  }
   .patient-main { flex: 1; min-width: 0; }
   .patient-layout.single-column { display: block; }
   .patient-layout.single-column .patient-sidebar {
@@ -63,79 +168,86 @@
       <!-- Personal-info panel: always visible on the right, independent of
            which tab is open in the main area (doctor request, 2026-12-17). -->
       <aside class="patient-sidebar" id="tab-profile">
-      <form id="profileForm" class="card">
-        <h3>🔹 المعلومات الشخصية</h3>
-        <div class="grid">
-          <div class="field"><label>رقم البطاقة الموحدة</label><input type="text" id="national_id" inputmode="numeric" maxlength="20"></div>
-          <div class="field"><label>الاسم</label><input type="text" id="name_first"></div>
-          <div class="field"><label>اسم الأب</label><input type="text" id="name_father"></div>
-          <div class="field"><label>اسم الجد</label><input type="text" id="name_grandfather"></div>
-          <div class="field"><label>العمر</label><input type="number" id="age" min="0" required></div>
-          <div class="field"><label>الوزن (كغم)</label><input type="number" step="0.1" id="weight" required></div>
-          <div class="field"><label>الطول (سم)</label><input type="number" step="0.1" id="height" placeholder="170" required></div>
-          <div class="field"><label>محيط الخصر (سم)</label><input type="number" step="0.1" id="waist"></div>
-          <div class="field"><label>محيط الورك (سم)</label><input type="number" step="0.1" id="hip"></div>
-          <div class="field">
-            <label>الجنس</label>
+      <form id="profileForm">
+        <h3 class="sidebar-section-title">👤 المعلومات الشخصية</h3>
+        <div class="field-row"><label><span class="field-icon">🪪</span> رقم البطاقة الموحدة</label><input type="text" id="national_id" inputmode="numeric" maxlength="20"></div>
+        <div class="field-row"><label><span class="field-icon">👤</span> الاسم</label><input type="text" id="name_first"></div>
+        <div class="field-row"><label><span class="field-icon">👤</span> اسم الأب</label><input type="text" id="name_father"></div>
+        <div class="field-row"><label><span class="field-icon">👤</span> اسم الجد</label><input type="text" id="name_grandfather"></div>
+        <div class="pair-row">
+          <div class="field-row"><label><span class="field-icon">📅</span> العمر</label><input type="number" id="age" min="0" required></div>
+          <div class="field-row">
+            <label><span class="field-icon">🚻</span> الجنس</label>
             <div class="radio-row">
               <label class="radio-item"><input type="radio" name="gender" value="ذكر"> ذكر</label>
               <label class="radio-item"><input type="radio" name="gender" value="أنثى"> أنثى</label>
             </div>
           </div>
-          <div class="field"><label>رقم الهاتف</label><input type="text" id="phone"></div>
-          <div class="field"><label>العنوان</label><input type="text" id="address"></div>
-          <div class="field"><label>المهنة</label><input type="text" id="occupation"></div>
-          <div class="field"><label>تاريخ الزيارة الأولى</label><input type="text" id="firstVisitDate" disabled></div>
         </div>
-        <div class="btn-row"><button type="submit" class="btn">حفظ المعلومات الشخصية</button></div>
+        <div class="field-row"><label><span class="field-icon">📞</span> رقم الهاتف</label><input type="text" id="phone"></div>
+        <div class="field-row"><label><span class="field-icon">📍</span> العنوان</label><input type="text" id="address"></div>
+        <div class="field-row"><label><span class="field-icon">💼</span> المهنة</label><input type="text" id="occupation"></div>
+        <div class="field-row"><label><span class="field-icon">🗓️</span> تاريخ الزيارة الأولى</label><input type="text" id="firstVisitDate" disabled></div>
+        <div class="btn-row"><button type="submit" class="btn sidebar-save-btn">💾 حفظ المعلومات الشخصية</button></div>
       </form>
 
       <form id="anthroGoalForm">
-        <div class="card">
-          <h3>🔹 القياسات الجسمية</h3>
-          <p style="color:var(--muted); font-size:.82rem; margin:0 0 10px;">
-            الوزن والطول ومحيط الخصر ومحيط الورك تُدخل من مربع "المعلومات الشخصية" أعلاه — تظهر هنا فقط نتائج BMI/WHR.
-          </p>
-          <div style="margin-top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <span>BMI: <b id="bmiOut">-</b></span>
-            <span id="bmiBadge" class="badge gray">-</span>
-            <span>WHR: <b id="whrOut">-</b></span>
+        <h3 class="sidebar-section-title">📊 القياسات الجسمية</h3>
+        <p class="sidebar-hint">
+          الوزن والطول ومحيط الخصر ومحيط الورك تُدخل من مربع "المعلومات الشخصية" أعلاه — تظهر هنا فقط نتائج BMI/WHR.
+        </p>
+        <div class="pair-row">
+          <div class="field-row"><label><span class="field-icon">📏</span> الطول (سم)</label><input type="number" step="0.1" id="height" placeholder="170" required></div>
+          <div class="field-row"><label><span class="field-icon">⚖️</span> الوزن (كغم)</label><input type="number" step="0.1" id="weight" required></div>
+        </div>
+        <div class="pair-row">
+          <div class="field-row"><label><span class="field-icon">📐</span> محيط الخصر (سم)</label><input type="number" step="0.1" id="waist"></div>
+          <div class="field-row"><label><span class="field-icon">📐</span> محيط الورك (سم)</label><input type="number" step="0.1" id="hip"></div>
+        </div>
+        <div class="stat-tiles">
+          <div class="stat-tile">
+            <div class="stat-icon">🧍</div>
+            <div class="stat-label">WHR</div>
+            <div class="stat-value" id="whrOut">-</div>
             <span id="whrBadge" class="badge gray">-</span>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-icon">🧮</div>
+            <div class="stat-label">BMI</div>
+            <div class="stat-value" id="bmiOut">-</div>
+            <span id="bmiBadge" class="badge gray">-</span>
           </div>
         </div>
 
-        <div class="card">
-          <h3>🔹 الهدف العلاجي</h3>
-          <div id="goalLockedNote" class="msg error" style="display:none; margin-bottom:12px;">
-            🔒 هذا القسم مقفل بعد فتح الطبيب لملف المريض — أي تعديل على الهدف أو الوزن الحالي/المستهدف يحتاج الطبيب.
+        <h3 class="sidebar-section-title">🎯 الهدف العلاجي</h3>
+        <div id="goalLockedNote" class="msg error" style="display:none; margin-bottom:12px;">
+          🔒 هذا القسم مقفل بعد فتح الطبيب لملف المريض — أي تعديل على الهدف أو الوزن الحالي/المستهدف يحتاج الطبيب.
+        </div>
+        <div id="goalSectionFields">
+          <div class="radio-row" style="margin-bottom:14px;">
+            <label class="radio-item"><input type="radio" name="goal_type" value="نزول وزن"> نزول وزن</label>
+            <label class="radio-item"><input type="radio" name="goal_type" value="زيادة وزن"> زيادة وزن</label>
+            <label class="radio-item"><input type="radio" name="goal_type" value="تثبيت"> تثبيت</label>
+            <label class="radio-item"><input type="radio" name="goal_type" value="تحسين صحي"> تحسين صحي</label>
           </div>
-          <div class="grid" id="goalSectionFields">
-            <div class="field" style="grid-column:1/-1;"><label>الهدف</label>
-              <div class="radio-row"><label class="radio-item"><input type="radio" name="goal_type" value="نزول وزن"> نزول وزن</label>
-              <label class="radio-item"><input type="radio" name="goal_type" value="زيادة وزن"> زيادة وزن</label>
-              <label class="radio-item"><input type="radio" name="goal_type" value="تثبيت"> تثبيت</label>
-              <label class="radio-item"><input type="radio" name="goal_type" value="تحسين صحي"> تحسين صحي</label></div>
-            </div>
-            <div class="field">
-              <label>الوزن الحالي</label>
-              <input type="number" step="0.1" id="current_weight">
-              <span id="currentWeightLockedNote" style="display:none; font-size:.78rem; color:var(--muted);">🔒 ثابت منذ أول حفظ — وزن البداية عند تحديد الهدف، لا يتغير لاحقاً.</span>
-            </div>
-            <div class="field"><label>الوزن المستهدف</label><input type="number" step="0.1" id="target_weight"></div>
-            <div class="field">
-              <label>المدة المتوقعة</label>
-              <div style="display:flex; gap:8px;">
-                <select id="goal_duration_unit" style="flex:1;">
-                  <option value="يوم">يوم</option>
-                  <option value="أسبوع">أسبوع</option>
-                  <option value="شهر">شهر</option>
-                </select>
-                <input type="number" min="1" id="goal_duration_value" style="flex:1;" placeholder="العدد">
-              </div>
+          <div class="pair-row">
+            <div class="field-row"><label><span class="field-icon">⚖️</span> الوزن الحالي</label><input type="number" step="0.1" id="current_weight"></div>
+            <div class="field-row"><label><span class="field-icon">🏁</span> الوزن المستهدف</label><input type="number" step="0.1" id="target_weight"></div>
+          </div>
+          <span id="currentWeightLockedNote" style="display:none; font-size:.78rem; color:var(--muted);">🔒 ثابت منذ أول حفظ — وزن البداية عند تحديد الهدف، لا يتغير لاحقاً.</span>
+          <div class="field-row">
+            <label><span class="field-icon">⏳</span> المدة المتوقعة</label>
+            <div style="display:flex; gap:8px;">
+              <select id="goal_duration_unit" style="flex:1;">
+                <option value="يوم">يوم</option>
+                <option value="أسبوع">أسبوع</option>
+                <option value="شهر">شهر</option>
+              </select>
+              <input type="number" min="1" id="goal_duration_value" style="flex:1;" placeholder="العدد">
             </div>
           </div>
         </div>
-        <div class="btn-row"><button type="submit" class="btn">حفظ القياسات والهدف العلاجي</button></div>
+        <div class="btn-row"><button type="submit" class="btn sidebar-save-btn">💾 حفظ القياسات والهدف العلاجي</button></div>
       </form>
       </aside>
 
@@ -3487,7 +3599,7 @@ async function deleteNote(noteId) {
 // (waist/hip/goal live there) — both forms submit the same 8-field
 // assessment payload so neither save action can blank out the other's
 // fields (weight/height moved into "المعلومات الشخصية" per secretary
-// request; see id="weight"/id="height" in the profile grid above).
+// request; see id="weight"/id="height" in the profile sidebar above).
 async function saveAnthroGoal() {
   const payload = {
     weight: parseFloat(document.getElementById("weight").value) || 0,
