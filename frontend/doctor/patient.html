@@ -6,6 +6,34 @@
 <title>ملف المريض — عيادة دكتورة ميس الربيعي</title>
 <link rel="stylesheet" href="../css/style.css">
 <link rel="stylesheet" href="contour.css">
+<style>
+  /* Wider container + two-column layout for the always-visible personal-info
+     sidebar (doctor view). The secretary view reverts to a single column via
+     the .single-column class added in script below. */
+  .container { max-width: 1400px; }
+  .patient-layout { display: flex; align-items: flex-start; gap: 18px; }
+  .patient-sidebar {
+    width: 380px;
+    flex: 0 0 380px;
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+  .patient-main { flex: 1; min-width: 0; }
+  .patient-layout.single-column { display: block; }
+  .patient-layout.single-column .patient-sidebar {
+    width: auto;
+    flex: none;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  @media (max-width: 960px) {
+    .patient-layout { flex-direction: column; }
+    .patient-sidebar { width: 100%; flex: none; position: static; max-height: none; overflow: visible; }
+  }
+</style>
 </head>
 <body>
   <div class="topbar">
@@ -31,24 +59,10 @@
 
     <div id="msg" class="msg" style="display:none;"></div>
 
-    <div class="tabs-nav">
-      <a href="#" class="tab-link active" data-tab="profile">الملف الشخصي</a>
-      <a href="#" class="tab-link" data-tab="assessment">استمارة التقييم</a>
-      <a href="#" class="tab-link" data-tab="plan">الخطة الغذائية</a>
-      <a href="#" class="tab-link" data-tab="followup">ملف المتابعة</a>
-      <a href="#" class="tab-link" data-tab="labtests">متابعة التحاليل</a>
-      <a href="#" class="tab-link" data-tab="mounjaro">متابعة المونجارو</a>
-      <a href="#" class="tab-link" data-tab="contour">جلسات تكسير الدهون وشد الجسم</a>
-      <a href="#" class="tab-link" data-tab="iv">الخدمات الوريدية | IV Therapy</a>
-      <a href="#" class="tab-link" data-tab="invoices">💳 فواتير المريض</a>
-      <a href="#" class="tab-link" data-tab="progress">متابعة التقدم</a>
-      <a href="#" class="tab-link" data-tab="txhistory">تاريخ العلاجات</a>
-      <a href="#" class="tab-link" data-tab="notes">ملاحظات الطبيب</a>
-      <a href="#" class="tab-link" data-tab="wareminders">💬 تذكير واتساب <span id="waTabCount" class="badge gray" style="display:none;"></span></a>
-    </div>
-
-    <!-- PROFILE TAB -->
-    <div class="tab-panel" id="tab-profile">
+    <div class="patient-layout">
+      <!-- Personal-info panel: always visible on the right, independent of
+           which tab is open in the main area (doctor request, 2026-12-17). -->
+      <aside class="patient-sidebar" id="tab-profile">
       <form id="profileForm" class="card">
         <h3>🔹 المعلومات الشخصية</h3>
         <div class="grid">
@@ -123,10 +137,26 @@
         </div>
         <div class="btn-row"><button type="submit" class="btn">حفظ القياسات والهدف العلاجي</button></div>
       </form>
+      </aside>
+
+      <div class="patient-main">
+    <div class="tabs-nav">
+      <a href="#" class="tab-link active" data-tab="assessment">استمارة التقييم</a>
+      <a href="#" class="tab-link" data-tab="plan">الخطة الغذائية</a>
+      <a href="#" class="tab-link" data-tab="followup">ملف المتابعة</a>
+      <a href="#" class="tab-link" data-tab="labtests">متابعة التحاليل</a>
+      <a href="#" class="tab-link" data-tab="mounjaro">متابعة المونجارو</a>
+      <a href="#" class="tab-link" data-tab="contour">جلسات تكسير الدهون وشد الجسم</a>
+      <a href="#" class="tab-link" data-tab="iv">الخدمات الوريدية | IV Therapy</a>
+      <a href="#" class="tab-link" data-tab="invoices">💳 فواتير المريض</a>
+      <a href="#" class="tab-link" data-tab="progress">متابعة التقدم</a>
+      <a href="#" class="tab-link" data-tab="txhistory">تاريخ العلاجات</a>
+      <a href="#" class="tab-link" data-tab="notes">ملاحظات الطبيب</a>
+      <a href="#" class="tab-link" data-tab="wareminders">💬 تذكير واتساب <span id="waTabCount" class="badge gray" style="display:none;"></span></a>
     </div>
 
     <!-- ASSESSMENT TAB -->
-    <div class="tab-panel" id="tab-assessment" style="display:none;">
+    <div class="tab-panel" id="tab-assessment">
       <form id="assessForm">
         <div class="card">
           <h3>🔹 التاريخ الطبي</h3>
@@ -922,6 +952,8 @@
 
       <div id="secPrescriptionSlot"></div>
     </div>
+      </div>
+    </div>
   </div>
 
   <!-- AI nutrition-plan generator — instructions modal -->
@@ -1046,6 +1078,24 @@ if (role === "secretary") {
   document.getElementById("tab-progress").style.display = "block";
 
   document.getElementById("secPrescriptionSlot").appendChild(document.getElementById("rxCard"));
+
+  // The always-visible right-hand profile sidebar (see .patient-sidebar in
+  // the <style> above) is a doctor-only convenience. For the secretary this
+  // page keeps behaving exactly as before: "الملف الشخصي" stays an ordinary,
+  // default-active tab in a single-column layout.
+  document.querySelector(".patient-layout").classList.add("single-column");
+  const profilePanel = document.getElementById("tab-profile");
+  profilePanel.classList.add("tab-panel");
+  document.querySelector(".patient-main").insertBefore(profilePanel, document.getElementById("tab-assessment"));
+  const profileLink = document.createElement("a");
+  profileLink.href = "#";
+  profileLink.className = "tab-link active";
+  profileLink.dataset.tab = "profile";
+  profileLink.textContent = "الملف الشخصي";
+  const tabsNavEl = document.querySelector(".tabs-nav");
+  tabsNavEl.insertBefore(profileLink, tabsNavEl.firstChild);
+  document.querySelector('.tab-link[data-tab="assessment"]').classList.remove("active");
+  document.getElementById("tab-assessment").style.display = "none";
 }
 // The Mounjaro add-dose form is shown to both doctor and secretary.
 
