@@ -122,14 +122,6 @@
 
   .patient-sidebar .sidebar-save-btn { width: 100%; justify-content: center; }
 
-  /* The secretary view reverts #tab-profile to an ordinary single-column
-     tab (see the role==="secretary" branch below) — drop the card chrome
-     there so it matches every other plain tab panel. */
-  .patient-layout.single-column .patient-sidebar {
-    background: none;
-    box-shadow: none;
-    padding: 0;
-  }
   .patient-main { flex: 1; min-width: 0; }
   .patient-layout.single-column { display: block; }
   .patient-layout.single-column .patient-sidebar {
@@ -139,31 +131,138 @@
     max-height: none;
     overflow: visible;
   }
-  /* In single-column (secretary) mode the sidebar's form fields are no
-     longer squeezed into a 380px card — left as plain stacked rows they'd
-     each stretch into one giant near-empty pill across the whole page
-     width instead. Flow them into a responsive multi-column grid instead,
-     the same way every other secretary form in this app (register.html's
-     .grid-2/.grid-3) already lays out fields; headings, the paired rows,
-     the stat tiles and the save button still span the full width. */
+  /* ---- Secretary view of "الملف الشخصي" (single-column mode) ----
+     Same markup as the doctor's sidebar, re-laid out as a full-width card:
+     labels above the inputs, a 12-column grid (3 fields per row for
+     personal info, 4 for measurements, 3 for the goal), plain rectangular
+     inputs, and a right-aligned save button. Everything below is scoped to
+     .patient-layout.single-column, which only the secretary gets, so the
+     doctor's sidebar is untouched. */
+  .patient-sidebar .profile-tab-title { display: none; }
+  .patient-layout.single-column .patient-sidebar {
+    background: var(--card);
+    box-shadow: var(--shadow);
+    border-radius: var(--radius);
+    padding: 22px 28px 26px;
+  }
+  .patient-layout.single-column .patient-sidebar .profile-tab-title {
+    display: block;
+    margin: 0 0 6px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 1.4rem;
+  }
   .patient-layout.single-column .patient-sidebar form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 0 24px;
-    align-items: start;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 4px 28px;
+    align-items: end;
   }
-  .patient-layout.single-column .patient-sidebar #goalSectionFields {
-    display: contents;
-  }
+  .patient-layout.single-column .patient-sidebar #goalSectionFields,
+  .patient-layout.single-column .patient-sidebar .pair-row { display: contents; }
+  .patient-layout.single-column .patient-sidebar .field-row { grid-column: span 4; }
+  .patient-layout.single-column .patient-sidebar .field-row:has(#height),
+  .patient-layout.single-column .patient-sidebar .field-row:has(#weight),
+  .patient-layout.single-column .patient-sidebar .field-row:has(#waist),
+  .patient-layout.single-column .patient-sidebar .field-row:has(#hip) { grid-column: span 3; }
   .patient-layout.single-column .patient-sidebar .sidebar-section-title,
-  .patient-layout.single-column .patient-sidebar .sidebar-hint,
-  .patient-layout.single-column .patient-sidebar .pair-row,
   .patient-layout.single-column .patient-sidebar .stat-tiles,
   .patient-layout.single-column .patient-sidebar #goalLockedNote,
   .patient-layout.single-column .patient-sidebar #goalSectionFields > .radio-row,
   .patient-layout.single-column .patient-sidebar #currentWeightLockedNote,
-  .patient-layout.single-column .patient-sidebar .btn-row {
-    grid-column: 1 / -1;
+  .patient-layout.single-column .patient-sidebar .btn-row { grid-column: 1 / -1; }
+  .patient-layout.single-column .patient-sidebar .sidebar-hint { display: none; }
+
+  .patient-layout.single-column .patient-sidebar .sidebar-section-title {
+    justify-content: flex-start;
+    font-size: 1.2rem;
+    margin: 18px 0 8px;
+    padding-top: 18px;
+  }
+  .patient-layout.single-column .patient-sidebar form .sidebar-section-title:first-child {
+    margin-top: 6px;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  /* label above input */
+  .patient-layout.single-column .patient-sidebar .field-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .patient-layout.single-column .patient-sidebar .field-row > label {
+    font-size: .92rem;
+    color: var(--text);
+    font-weight: 700;
+  }
+  .patient-layout.single-column .patient-sidebar .field-row .field-icon { display: none; }
+  .patient-layout.single-column .patient-sidebar .field-row input,
+  .patient-layout.single-column .patient-sidebar .field-row select {
+    border-radius: 8px;
+    padding: 10px 14px;
+    text-align: right;
+  }
+
+  /* radio choices as bordered boxes with a visible radio dot */
+  .patient-layout.single-column .patient-sidebar .radio-row { justify-content: flex-start; gap: 12px; }
+  .patient-layout.single-column .patient-sidebar .radio-item {
+    flex: 1;
+    gap: 10px;
+    justify-content: center;
+    border: 1.5px solid #b0b4b4;
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: .95rem;
+    background: #f7f8f7;
+  }
+  .patient-layout.single-column .patient-sidebar .radio-item input {
+    position: static;
+    opacity: 1;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--primary);
+  }
+  .patient-layout.single-column .patient-sidebar .radio-item:has(input:checked) {
+    background: var(--primary-light);
+    border-color: var(--primary);
+    color: var(--primary-dark);
+    font-weight: 700;
+  }
+  .patient-layout.single-column .patient-sidebar #goalSectionFields > .radio-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    max-width: 75%;
+    margin: 4px 0 14px !important;
+  }
+
+  /* bigger BMI/WHR tiles */
+  .patient-layout.single-column .patient-sidebar .stat-tiles { max-width: 420px; gap: 16px; margin: 10px auto 4px; }
+  .patient-layout.single-column .patient-sidebar .stat-tile { padding: 14px 10px; border-radius: 12px; }
+  .patient-layout.single-column .patient-sidebar .stat-tile .stat-icon { display: none; }
+  .patient-layout.single-column .patient-sidebar .stat-tile .stat-label { font-size: .9rem; color: var(--text); font-weight: 700; }
+  .patient-layout.single-column .patient-sidebar .stat-tile .stat-value { font-size: 1.6rem; margin: 4px 0 6px; }
+
+  /* save button: normal size, right-aligned */
+  .patient-layout.single-column .patient-sidebar .btn-row { justify-content: flex-start; margin-top: 14px; }
+  .patient-layout.single-column .patient-sidebar .sidebar-save-btn { width: auto; padding: 12px 34px; }
+
+  @media (max-width: 900px) {
+    .patient-layout.single-column .patient-sidebar .field-row,
+    .patient-layout.single-column .patient-sidebar .field-row:has(#height),
+    .patient-layout.single-column .patient-sidebar .field-row:has(#weight),
+    .patient-layout.single-column .patient-sidebar .field-row:has(#waist),
+    .patient-layout.single-column .patient-sidebar .field-row:has(#hip) { grid-column: span 6; }
+    .patient-layout.single-column .patient-sidebar #goalSectionFields > .radio-row { max-width: none; grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .patient-layout.single-column .patient-sidebar .field-row,
+    .patient-layout.single-column .patient-sidebar .field-row:has(#height),
+    .patient-layout.single-column .patient-sidebar .field-row:has(#weight),
+    .patient-layout.single-column .patient-sidebar .field-row:has(#waist),
+    .patient-layout.single-column .patient-sidebar .field-row:has(#hip) { grid-column: 1 / -1; }
   }
   @media (max-width: 960px) {
     .patient-layout { flex-direction: column; }
@@ -199,6 +298,7 @@
       <!-- Personal-info panel: always visible on the right, independent of
            which tab is open in the main area (doctor request, 2026-12-17). -->
       <aside class="patient-sidebar" id="tab-profile">
+      <h2 class="profile-tab-title">الملف الشخصي</h2>
       <form id="profileForm">
         <h3 class="sidebar-section-title">👤 المعلومات الشخصية</h3>
         <div class="field-row"><label><span class="field-icon">🪪</span> رقم البطاقة الموحدة</label><input type="text" id="national_id" inputmode="numeric" maxlength="20"></div>
