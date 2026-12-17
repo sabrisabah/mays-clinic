@@ -139,6 +139,32 @@
     max-height: none;
     overflow: visible;
   }
+  /* In single-column (secretary) mode the sidebar's form fields are no
+     longer squeezed into a 380px card — left as plain stacked rows they'd
+     each stretch into one giant near-empty pill across the whole page
+     width instead. Flow them into a responsive multi-column grid instead,
+     the same way every other secretary form in this app (register.html's
+     .grid-2/.grid-3) already lays out fields; headings, the paired rows,
+     the stat tiles and the save button still span the full width. */
+  .patient-layout.single-column .patient-sidebar form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 0 24px;
+    align-items: start;
+  }
+  .patient-layout.single-column .patient-sidebar #goalSectionFields {
+    display: contents;
+  }
+  .patient-layout.single-column .patient-sidebar .sidebar-section-title,
+  .patient-layout.single-column .patient-sidebar .sidebar-hint,
+  .patient-layout.single-column .patient-sidebar .pair-row,
+  .patient-layout.single-column .patient-sidebar .stat-tiles,
+  .patient-layout.single-column .patient-sidebar #goalLockedNote,
+  .patient-layout.single-column .patient-sidebar #goalSectionFields > .radio-row,
+  .patient-layout.single-column .patient-sidebar #currentWeightLockedNote,
+  .patient-layout.single-column .patient-sidebar .btn-row {
+    grid-column: 1 / -1;
+  }
   @media (max-width: 960px) {
     .patient-layout { flex-direction: column; }
     .patient-sidebar { width: 100%; flex: none; position: static; max-height: none; overflow: visible; }
