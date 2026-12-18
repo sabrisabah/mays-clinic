@@ -58,16 +58,24 @@ def _force_unlock_patient_deletion(patient, actor):
     if invoices:
         detail_parts.append(
             f"تضمّن حذف {len(invoices)} فاتورة: "
-            f"{'، '.join('#' + str(i.invoice_number) for i in invoices)}"
+            f"{'، '.join('#' + str(i.invoice_number) for i in invoices)} (مع دفعاتها المسجّلة)"
         )
     if reminders:
         detail_parts.append(f"وحذف {len(reminders)} سجل تذكير WhatsApp")
     log_action(actor, "patient_force_deleted_admin", detail=" — ".join(detail_parts))
 
-    if invoices:
-        patient.invoices.all().delete()
-    if reminders:
-        patient.whatsapp_reminders.all().delete()
+    # PaymentTransaction.invoice is ALSO on_delete=PROTECT, so an invoice
+    # with recorded payments can't be deleted until its ledger rows are
+    # gone — clear those first, all inside one transaction so a failure
+    # part-way leaves nothing half-deleted.
+    from django.db import transaction
+    from .models import PaymentTransaction
+    with transaction.atomic():
+        if invoices:
+            PaymentTransaction.objects.filter(invoice__patient=patient).delete()
+            patient.invoices.all().delete()
+        if reminders:
+            patient.whatsapp_reminders.all().delete()
 
 
 class ForceDeleteMixin:
