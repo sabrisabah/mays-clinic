@@ -70,6 +70,42 @@ def _force_unlock_patient_deletion(patient, actor):
         patient.whatsapp_reminders.all().delete()
 
 
+class ForceDeleteMixin:
+    """Makes the ordinary delete paths in /admin (the red "Delete" button on
+    the change page and the stock "Delete selected" action) work for
+    accounts/patients that have invoices or WhatsApp reminders, instead of
+    only the dedicated "حذف نهائي" action.
+
+    Django blocks those paths in two places, both before delete_model /
+    delete_queryset are ever called: get_deleted_objects() reports the
+    PROTECT relations in `protected` and the missing delete permission on
+    WhatsAppReminder (its admin is deliberately read-only) in
+    `perms_needed`, and either one turns the confirmation page into a
+    "cannot delete" page. So both are cleared here, and the blocking rows
+    are removed (and audit-logged) right before the real delete.
+    /admin is staff/superuser-only, same trust level as the existing
+    force-delete actions.
+    """
+
+    def _patients_for(self, obj):
+        raise NotImplementedError
+
+    def get_deleted_objects(self, objs, request):
+        deleted_objects, model_count, _perms_needed, _protected = super().get_deleted_objects(objs, request)
+        return deleted_objects, model_count, set(), []
+
+    def delete_model(self, request, obj):
+        for patient in self._patients_for(obj):
+            _force_unlock_patient_deletion(patient, request.user)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        for obj in queryset:
+            for patient in self._patients_for(obj):
+                _force_unlock_patient_deletion(patient, request.user)
+        super().delete_queryset(request, queryset)
+
+
 class UserResource(resources.ModelResource):
     """Bulk import/export of clinic accounts (doctor/secretary/patient logins)
     as an Excel file, from within /admin only — no separate frontend page.
@@ -108,7 +144,7 @@ class UserResource(resources.ModelResource):
 
 
 @admin.register(User)
-class UserAdmin(ImportExportModelAdmin, BaseUserAdmin):
+class UserAdmin(ForceDeleteMixin, ImportExportModelAdmin, BaseUserAdmin):
     """Doctor accounts are created/managed here (Django admin), not via public
     sign-up. Also supports bulk import/export (Excel) of accounts — see the
     "Import" / "Export" buttons above the list."""
@@ -130,6 +166,10 @@ class UserAdmin(ImportExportModelAdmin, BaseUserAdmin):
     )
     actions = ["force_delete_selected"]
 
+    def _patients_for(self, user):
+        patient = getattr(user, "patient", None)
+        return [patient] if patient is not None else []
+
     def force_delete_selected(self, request, queryset):
         # Django's normal delete confirmation page pre-computes the deletion
         # graph via get_deleted_objects() and refuses to even show a confirm
@@ -149,10 +189,13 @@ class UserAdmin(ImportExportModelAdmin, BaseUserAdmin):
 
 
 @admin.register(Patient)
-class PatientAdmin(admin.ModelAdmin):
+class PatientAdmin(ForceDeleteMixin, admin.ModelAdmin):
     list_display = ["file_number", "user", "age", "gender", "created_at"]
     search_fields = ["file_number", "national_id", "user__full_name", "user__email"]
     actions = ["export_all_data", "force_delete_patients"]
+
+    def _patients_for(self, patient):
+        return [patient]
 
     def force_delete_patients(self, request, queryset):
         # Django's normal "Delete selected patients" action pre-checks the
