@@ -23,3 +23,21 @@ def is_gluten_food_name(name):
 
 def gluten_terms_as_allergy_text():
     return "، ".join(GLUTEN_TERMS)
+
+
+# Common IBS / bloating triggers (low-FODMAP approach), as name keywords.
+# Same limits as GLUTEN_TERMS: best-effort, the physician reviews the plan.
+IBS_TERMS = [
+    "عدس", "حمص", "فاصوليا", "فاصولياء", "باقلاء", "باقلا", "باجلا", "لوبيا", "بازلاء", "ماش",
+    "بصل", "ثوم", "ملفوف", "لهانة", "قرنابيط", "زهرة", "بروكلي", "فطر",
+    "تفاح", "كمثرى", "عرموط", "بطيخ", "رقي", "مانجو", "مشمش", "خوخ", "عسل",
+]
+
+
+def is_ibs_trigger_food_name(name):
+    name = (name or "").lower()
+    return any(term in name for term in IBS_TERMS)
+
+
+def ibs_terms_as_allergy_text():
+    return "، ".join(IBS_TERMS)

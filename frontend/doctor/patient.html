@@ -1241,6 +1241,9 @@
       <div class="field"><label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
           <input type="checkbox" id="ai_gluten_free"> <span>🌾 خالية من الغلوتين (حساسية القمح/السيلياك)</span>
         </label>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:6px;">
+          <input type="checkbox" id="ai_ibs_friendly"> <span>🫃 مناسبة للقولون العصبي (بدون بقوليات وبصل وثوم وملفوف)</span>
+        </label>
       </div>
       <div class="field"><label>تعليمات إضافية للطبيب (اختياري)</label>
         <textarea id="ai_doctor_instructions" placeholder="أي توجيهات إضافية تريدين مراعاتها في الاقتراح..." maxlength="1000"></textarea>
@@ -2606,7 +2609,9 @@ function aiOpenInstructionsModal() {
   document.getElementById("ai_style").value = suggestedStyle;
   document.getElementById("aiStyleHint").style.display = suggestedStyle ? "" : "none";
   document.getElementById("ai_doctor_instructions").value = "";
-  document.getElementById("ai_gluten_free").checked = false;
+  document.getElementById("ai_gluten_free").checked = /غلوتين|سيلياك|قمح/.test((lastAssessment && lastAssessment.food_allergy) ? String(lastAssessment.food_allergy) : "");
+  const _dig = (lastAssessment && Array.isArray(lastAssessment.digestive_issues)) ? lastAssessment.digestive_issues : [];
+  document.getElementById("ai_ibs_friendly").checked = _dig.includes("قولون عصبي") || _dig.includes("انتفاخ");
   hideMsg(document.getElementById("aiSuggestMsg"));
   document.getElementById("aiLoadingWrap").style.display = "none";
   document.getElementById("aiGenerateSubmitBtn").disabled = false;
@@ -2683,6 +2688,7 @@ document.getElementById("aiGenerateSubmitBtn").addEventListener("click", () => {
     style: document.getElementById("ai_style").value.trim(),
     doctor_instructions: document.getElementById("ai_doctor_instructions").value.trim(),
     gluten_free: document.getElementById("ai_gluten_free").checked,
+    ibs_friendly: document.getElementById("ai_ibs_friendly").checked,
   });
 });
 document.getElementById("aiPreviewRegenerateBtn").addEventListener("click", () => {

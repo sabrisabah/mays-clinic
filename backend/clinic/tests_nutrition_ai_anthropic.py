@@ -225,6 +225,20 @@ class DayBatchingTests(SimpleTestCase):
         self.assertEqual(cm.exception.category, "timeout")
 
 
+class IbsFriendlyTests(SimpleTestCase):
+    def test_ibs_triggers_detected(self):
+        from clinic.services.nutrition_ai.dietary import is_ibs_trigger_food_name
+        for name in ["عدس مطبوخ", "حمص مطبوخ", "فاصولياء مطبوخة", "باقلاء مطبوخ", "تمن باقلا (فطور)",
+                     "مرقة باجلا بلحم", "بصل", "تفاح", "قيمر بعسل", "فتة (حمص وخبز ولبن)"]:
+            self.assertTrue(is_ibs_trigger_food_name(name), name)
+
+    def test_ibs_safe_foods_not_flagged(self):
+        from clinic.services.nutrition_ai.dietary import is_ibs_trigger_food_name
+        for name in ["بيض مسلوق", "كباب عراقي مشوي", "سمك مسگوف", "خيار", "طماطة", "موز", "لبن (زبادي)",
+                     "تكة لحم مشوي", "برتقال", "خس"]:
+            self.assertFalse(is_ibs_trigger_food_name(name), name)
+
+
 class GlutenFreeTests(SimpleTestCase):
     def test_gluten_foods_detected(self):
         for name in ["خبز عراقي (صمون)", "خبز أسمر", "شعيرية بالحليب", "كبة مقلية", "كليجة",

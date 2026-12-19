@@ -54,7 +54,7 @@ def compute_cycle_length_days(duration_value, duration_unit):
     return max(1, min(MAX_CYCLE_LENGTH_DAYS, total_days or 1))
 
 
-def build_ai_context(patient, plan, *, num_meals, style, doctor_instructions, foods_queryset, cycle_length_days=1, gluten_free=False):
+def build_ai_context(patient, plan, *, num_meals, style, doctor_instructions, foods_queryset, cycle_length_days=1, gluten_free=False, ibs_friendly=False):
     """patient: clinic.models.Patient: plan: clinic.models.NutritionPlan
     (already confirmed Draft + belonging to patient by the caller).
     foods_queryset: active Food rows to offer as the catalogue.
@@ -149,7 +149,7 @@ def build_ai_context(patient, plan, *, num_meals, style, doctor_instructions, fo
         # Compact catalogue — only what's needed to pick foods + compute
         # nutrition server-side afterward. food_id here is a Food catalogue
         # ID, not anything that identifies the patient.
-        "dietary_restrictions": {"gluten_free": bool(gluten_free)},
+        "dietary_restrictions": {"gluten_free": bool(gluten_free), "ibs_friendly": bool(ibs_friendly)},
         "food_catalogue": [
             {
                 "food_id": f.id,
