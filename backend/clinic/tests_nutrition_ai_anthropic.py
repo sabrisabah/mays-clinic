@@ -261,7 +261,7 @@ class MealRulesTests(SimpleTestCase):
         proposal, warnings, errors = self._validate(meals)
         self.assertEqual(errors, [])
         items = proposal["meals"][0]["items"]
-        self.assertEqual(items[0]["food_state"], "مطبوخ")
+        self.assertEqual(items[0]["food_state"], "مسلوق")
         self.assertEqual(items[0]["unit"], "قطعة")
         self.assertEqual(items[1]["food_state"], "")
         self.assertEqual(items[1]["unit"], "غم")

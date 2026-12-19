@@ -231,7 +231,7 @@ def validate_proposal(
                 food_state = ""
             for _word, _state in (("مشوي", "مشوي"), ("مسگوف", "مشوي"), ("تكة", "مشوي"), ("كباب", "مشوي"),
                                   ("مسلوق", "مسلوق"), ("مقلي", "مقلي")):
-                if _word in (name_for_check or "") and _state in ALLOWED_FOOD_STATES and food_state in ("", "مطبوخ"):
+                if _word in ((food.name if food else custom_name) or "") and _state in ALLOWED_FOOD_STATES and food_state in ("", "مطبوخ"):
                     food_state = _state
                     break
 

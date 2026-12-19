@@ -295,7 +295,8 @@ class Meal(models.Model):
 
 class MealItem(models.Model):
     FOOD_STATE_CHOICES = [
-        ("نيء", "نيء"), ("مطبوخ", "مطبوخ"),
+        ("نيء", "نيء"), ("مطبوخ", "مطبوخ"), ("مشوي", "مشوي"), ("مسلوق", "مسلوق"),
+        ("مقلي", "مقلي"), ("بالفرن", "بالفرن"),
         ("مصفّى", "مصفّى"), ("الحصة الصالحة للأكل", "الحصة الصالحة للأكل"),
     ]
     meal = models.ForeignKey(Meal, on_delete=models.CASCADE, related_name="items")
