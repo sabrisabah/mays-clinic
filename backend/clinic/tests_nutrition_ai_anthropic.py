@@ -166,6 +166,8 @@ class DayBatchingTests(SimpleTestCase):
         def fake_post(url, json=None, headers=None, timeout=None):
             ctx = __import__("json").loads(json["messages"][0]["content"])
             days = ctx["generation_request"]["days_to_generate"]
+            self.assertEqual(ctx["generation_request"]["cycle_length_days"], len(days))
+            self.assertEqual(ctx["generation_request"]["total_cycle_days"], 7)
             meals = [{"day_number": d, "meal_type": "فطور", "order": 0, "items": []} for d in days]
             # a stray day outside the batch must be dropped by the merge
             meals.append({"day_number": 99, "meal_type": "غداء", "order": 1, "items": []})

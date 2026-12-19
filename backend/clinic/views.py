@@ -717,7 +717,7 @@ class NutritionPlanAISuggestView(APIView):
             except NutritionAIError as exc:
                 _nutrition_ai_log(
                     patient, plan, request.user, req_status=NutritionAIRequestLog.FAILED,
-                    provider=provider.name, model=getattr(settings, "OPENAI_NUTRITION_MODEL", ""), error_category=exc.category,
+                    provider=provider.name, model=(getattr(provider, "model_name", "") or getattr(settings, "OPENAI_NUTRITION_MODEL", "")), error_category=exc.category,
                 )
                 raise ValidationError({"detail": exc.message})
 
@@ -737,7 +737,7 @@ class NutritionPlanAISuggestView(APIView):
         if errors:
             _nutrition_ai_log(
                 patient, plan, request.user, req_status=NutritionAIRequestLog.FAILED,
-                provider=provider.name, model=getattr(settings, "OPENAI_NUTRITION_MODEL", ""),
+                provider=provider.name, model=(getattr(provider, "model_name", "") or getattr(settings, "OPENAI_NUTRITION_MODEL", "")),
                 input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"),
                 warning_count=len(warnings), error_category="validation_failed",
             )
@@ -745,7 +745,7 @@ class NutritionPlanAISuggestView(APIView):
 
         _nutrition_ai_log(
             patient, plan, request.user, req_status=NutritionAIRequestLog.SUCCESSFUL,
-            provider=provider.name, model=getattr(settings, "OPENAI_NUTRITION_MODEL", ""),
+            provider=provider.name, model=(getattr(provider, "model_name", "") or getattr(settings, "OPENAI_NUTRITION_MODEL", "")),
             input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"),
             warning_count=len(warnings),
         )

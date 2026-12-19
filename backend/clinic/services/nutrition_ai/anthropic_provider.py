@@ -81,6 +81,10 @@ def _split_days(total_days, per_call):
 class AnthropicNutritionAIProvider(NutritionAIProvider):
     name = "anthropic"
 
+    @property
+    def model_name(self):
+        return (os.environ.get("ANTHROPIC_NUTRITION_MODEL", "") or DEFAULT_MODEL).strip()
+
     def generate_plan(self, context: dict) -> dict:
         """Short cycles go in one call. A longer cycle is split into day
         batches generated in PARALLEL (so total wall time ~= one batch, which
@@ -100,6 +104,8 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
         for i, days in enumerate(chunks):
             ctx = dict(context)
             g = dict(gen)
+            g["total_cycle_days"] = cycle
+            g["cycle_length_days"] = len(days)
             g["days_to_generate"] = days
             g["variety_hint"] = _VARIETY_HINTS[i % len(_VARIETY_HINTS)]
             ctx["generation_request"] = g
@@ -189,6 +195,8 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
         # Output cut off at max_tokens means the JSON is incomplete. Say so
         # explicitly rather than letting the JSON parser fail with a vague error.
         if envelope.get("stop_reason") == "max_tokens":
+            logger.warning("anthropic nutrition output truncated: output_tokens=%s max_tokens=%s days=%s model=%s",
+                           (envelope.get("usage") or {}).get("output_tokens"), max_tokens, cycle_length_days, model)
             raise NutritionAIError("المقترح طويل جداً ولم يكتمل — جرّب عدداً أقل من الوجبات أو أياماً أقل", category="malformed_response")
 
         try:
