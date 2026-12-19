@@ -254,6 +254,18 @@ class MealRulesTests(SimpleTestCase):
         self.assertNotIn(1, self._items(proposal, "عشاء"))
         self.assertIn(2, self._items(proposal, "عشاء"))
 
+    def test_unknown_food_state_and_unit_synonyms_do_not_reject(self):
+        meals = [{"day_number": 1, "meal_type": "فطور", "order": 0, "items": [
+            {"food_id": 3, "custom_food_name": "", "quantity": 2, "unit": "حبة", "food_state": "مسلوق"},
+            {"food_id": 4, "custom_food_name": "", "quantity": 100, "unit": "غرام", "food_state": "شيء غريب"}]}]
+        proposal, warnings, errors = self._validate(meals)
+        self.assertEqual(errors, [])
+        items = proposal["meals"][0]["items"]
+        self.assertEqual(items[0]["food_state"], "مطبوخ")
+        self.assertEqual(items[0]["unit"], "قطعة")
+        self.assertEqual(items[1]["food_state"], "")
+        self.assertEqual(items[1]["unit"], "غم")
+
     def test_yogurt_not_added_when_allergic(self):
         meals = [{"day_number": 1, "meal_type": "عشاء", "order": 4, "items": [self._item(3, 2, "قطعة")]}]
         proposal, warnings, errors = self._validate(meals, allergy="زبادي")

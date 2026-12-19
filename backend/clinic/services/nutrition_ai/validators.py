@@ -26,6 +26,20 @@ _DANGEROUS_PHRASES = [
 ]
 
 
+# Words the model sometimes uses instead of the allowed vocabulary.
+_FOOD_STATE_SYNONYMS = {
+    "مسلوق": "مطبوخ", "مسلوقة": "مطبوخ", "مشوي": "مطبوخ", "مشوية": "مطبوخ", "مقلي": "مطبوخ",
+    "مقلية": "مطبوخ", "مطبوخة": "مطبوخ", "مطهو": "مطبوخ", "مبخر": "مطبوخ", "بالفرن": "مطبوخ",
+    "محمص": "مطبوخ", "محمّص": "مطبوخ", "نيئ": "نيء", "ني": "نيء", "طازج": "نيء", "طازجة": "نيء",
+    "مصفى": "مصفّى", "مصفاة": "مصفّى",
+}
+_UNIT_SYNONYMS = {
+    "غرام": "غم", "جرام": "غم", "جم": "غم", "g": "غم", "gram": "غم", "grams": "غم",
+    "ملل": "مل", "ml": "مل", "مليلتر": "مل", "حبة": "قطعة", "حبات": "قطعة", "قطع": "قطعة",
+    "كأس": "كوب", "كاسة": "كوب", "استكان": "كوب", "ملعقة": "ملعقة كبيرة",
+}
+
+
 def _has_dangerous_text(text):
     text = text or ""
     return any(phrase in text for phrase in _DANGEROUS_PHRASES)
@@ -202,15 +216,19 @@ def validate_proposal(
                 errors.append(f"كمية غير معقولة ({quantity}) في وجبة {meal_type}")
                 continue
 
-            unit = it.get("unit") or (food.unit if food else "غم")
+            unit = (it.get("unit") or (food.unit if food else "غم")).strip()
+            unit = _UNIT_SYNONYMS.get(unit, unit)
             if unit not in ALLOWED_UNITS:
                 errors.append(f"وحدة غير مدعومة ({unit!r}) في وجبة {meal_type}")
                 continue
 
+            # food_state is an optional, descriptive field: map common cooking
+            # words to an allowed value, and drop anything unknown instead of
+            # rejecting the whole plan over it.
             food_state = (it.get("food_state") or "").strip()
+            food_state = _FOOD_STATE_SYNONYMS.get(food_state, food_state)
             if food_state and food_state not in ALLOWED_FOOD_STATES:
-                errors.append(f"حالة طعام غير مدعومة ({food_state!r}) في وجبة {meal_type}")
-                continue
+                food_state = ""
 
             name_for_check = food.name if food else custom_name
             alt_text = str(it.get("alternative_text") or "")[:255]
