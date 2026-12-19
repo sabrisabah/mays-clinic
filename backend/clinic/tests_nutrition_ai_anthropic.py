@@ -225,6 +225,43 @@ class DayBatchingTests(SimpleTestCase):
         self.assertEqual(cm.exception.category, "timeout")
 
 
+class MealRulesTests(SimpleTestCase):
+    def _foods(self):
+        mk = lambda i, n, u, c: SimpleNamespace(id=i, name=n, unit=u, calories_per_unit=c, protein_per_unit=0.1,
+                                                carbs_per_unit=0.1, fat_per_unit=0.05, category="", is_active=True)
+        return {1: mk(1, "سمك مسگوف", "غم", 1.5), 2: mk(2, "لبن (زبادي)", "غم", 0.6),
+                3: mk(3, "بيض مسلوق", "قطعة", 70), 4: mk(4, "تمن مطبوخ", "غم", 1.3)}
+
+    def _item(self, fid, q=100, unit="غم"):
+        return {"food_id": fid, "custom_food_name": "", "quantity": q, "unit": unit}
+
+    def _validate(self, meals, allergy=""):
+        foods = self._foods()
+        return validate_proposal({"summary": "", "warnings": [], "meals": meals}, foods_by_id=foods,
+                                 targets={"calories": 1000, "protein": 50, "carbs": 100, "fat": 30},
+                                 allergy_text=allergy, disliked_text="", max_meals=10, max_items_per_meal=15,
+                                 calorie_tolerance_pct=100, macro_tolerance_pct=100, cycle_length_days=1)
+
+    def _items(self, proposal, meal_type):
+        return [it["food_id"] for m in proposal["meals"] if m["meal_type"] == meal_type for it in m["items"]]
+
+    def test_masgouf_moved_from_dinner_to_lunch_and_yogurt_added(self):
+        meals = [{"day_number": 1, "meal_type": "غداء", "order": 2, "items": [self._item(4)]},
+                 {"day_number": 1, "meal_type": "عشاء", "order": 4, "items": [self._item(1), self._item(3, 2, "قطعة")]}]
+        proposal, warnings, errors = self._validate(meals)
+        self.assertEqual(errors, [])
+        self.assertIn(1, self._items(proposal, "غداء"))
+        self.assertNotIn(1, self._items(proposal, "عشاء"))
+        self.assertIn(2, self._items(proposal, "عشاء"))
+
+    def test_yogurt_not_added_when_allergic(self):
+        meals = [{"day_number": 1, "meal_type": "عشاء", "order": 4, "items": [self._item(3, 2, "قطعة")]}]
+        proposal, warnings, errors = self._validate(meals, allergy="زبادي")
+        self.assertEqual(errors, [])
+        self.assertNotIn(2, self._items(proposal, "عشاء"))
+        self.assertTrue(any("حساسية" in w for w in warnings))
+
+
 class IbsFriendlyTests(SimpleTestCase):
     def test_ibs_triggers_detected(self):
         from clinic.services.nutrition_ai.dietary import is_ibs_trigger_food_name

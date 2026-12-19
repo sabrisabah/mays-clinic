@@ -262,6 +262,12 @@ def validate_proposal(
     if not normalized_meals:
         return None, warnings, ["لم يتبقَّ أي وجبة صالحة بعد التحقق من المقترح"]
 
+    # Clinic placement rules (masgouf = lunch only, yogurt with every dinner).
+    from .meal_rules import apply_meal_rules
+    apply_meal_rules(normalized_meals, foods_by_id, allergens, warnings, _text_matches_any)
+    if not normalized_meals:
+        return None, warnings, ["لم يتبقَّ أي وجبة صالحة بعد التحقق من المقترح"]
+
     # Per-day totals first (targets are inherently PER DAY — calorie_target
     # etc. — so a multi-day cycle must never just sum every day together,
     # or a 7-day proposal would look like a ~700% calorie overshoot). Then
