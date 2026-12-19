@@ -274,6 +274,40 @@ class MealRulesTests(SimpleTestCase):
         self.assertTrue(any("حساسية" in w for w in warnings))
 
 
+class MacroBalanceTests(SimpleTestCase):
+    def test_balancing_moves_fat_heavy_day_toward_targets(self):
+        mk = lambda i, n, c, p, cb, f: SimpleNamespace(id=i, name=n, unit="غم", calories_per_unit=c,
+                                                        protein_per_unit=p, carbs_per_unit=cb, fat_per_unit=f)
+        foods = {1: mk(1, "قيمر", 3.5, 0.02, 0.03, 0.37), 2: mk(2, "تمن", 1.3, 0.027, 0.28, 0.003),
+                 3: mk(3, "صدر دجاج", 1.65, 0.31, 0.0, 0.036)}
+        meals = [{"day_number": 1, "meal_type": "غداء", "items": [
+            {"food_id": 1, "is_custom": False, "quantity": 150, "unit": "غم"},
+            {"food_id": 2, "is_custom": False, "quantity": 200, "unit": "غم"},
+            {"food_id": 3, "is_custom": False, "quantity": 150, "unit": "غم"}]}]
+        targets = {"protein": 120, "carbs": 200, "fat": 50}
+        from clinic.services.nutrition_ai.macro_balance import balance_macros
+        def err(ms):
+            P = sum(foods[i["food_id"]].protein_per_unit * i["quantity"] for i in ms[0]["items"])
+            C = sum(foods[i["food_id"]].carbs_per_unit * i["quantity"] for i in ms[0]["items"])
+            F = sum(foods[i["food_id"]].fat_per_unit * i["quantity"] for i in ms[0]["items"])
+            return abs(P / 120 - 1) + abs(C / 200 - 1) + abs(F / 50 - 1)
+        before = err(meals)
+        balance_macros(meals, foods, targets)
+        self.assertLess(err(meals), before / 2)
+
+    def test_round_quantity(self):
+        from clinic.services.nutrition_ai.macro_balance import round_quantity
+        self.assertEqual(round_quantity(1.3, "قطعة"), 1.5)
+        self.assertEqual(round_quantity(0.1, "قطعة"), 0.5)
+        self.assertEqual(round_quantity(147.3, "غم"), 145)
+
+    def test_merged_warnings_drop_internal_notes(self):
+        from clinic.services.nutrition_ai.anthropic_provider import _clean_warnings
+        out = _clean_warnings(["تم توليد الأيام 4 و5 فقط كما طُلب (days_to_generate)", "راجعي تحمّل المريض",
+                               "راجعي تحمّل المريض", "⚠️ الخطة مدتها أسبوع لذا لا يلزم تحذير المدة"])
+        self.assertEqual(out, ["راجعي تحمّل المريض"])
+
+
 class IbsFriendlyTests(SimpleTestCase):
     def test_ibs_triggers_detected(self):
         from clinic.services.nutrition_ai.dietary import is_ibs_trigger_food_name

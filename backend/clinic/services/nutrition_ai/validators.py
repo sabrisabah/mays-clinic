@@ -28,9 +28,9 @@ _DANGEROUS_PHRASES = [
 
 # Words the model sometimes uses instead of the allowed vocabulary.
 _FOOD_STATE_SYNONYMS = {
-    "مسلوق": "مطبوخ", "مسلوقة": "مطبوخ", "مشوي": "مطبوخ", "مشوية": "مطبوخ", "مقلي": "مطبوخ",
-    "مقلية": "مطبوخ", "مطبوخة": "مطبوخ", "مطهو": "مطبوخ", "مبخر": "مطبوخ", "بالفرن": "مطبوخ",
-    "محمص": "مطبوخ", "محمّص": "مطبوخ", "نيئ": "نيء", "ني": "نيء", "طازج": "نيء", "طازجة": "نيء",
+    "مسلوقة": "مسلوق", "مشوية": "مشوي", "مشوى": "مشوي", "على الفحم": "مشوي", "مقلية": "مقلي",
+    "مطبوخة": "مطبوخ", "مطهو": "مطبوخ", "مبخر": "مطبوخ", "بالفرن": "بالفرن", "في الفرن": "بالفرن",
+    "محمص": "بالفرن", "محمّص": "بالفرن", "نيئ": "نيء", "ني": "نيء", "طازج": "نيء", "طازجة": "نيء",
     "مصفى": "مصفّى", "مصفاة": "مصفّى",
 }
 _UNIT_SYNONYMS = {
@@ -229,10 +229,17 @@ def validate_proposal(
             food_state = _FOOD_STATE_SYNONYMS.get(food_state, food_state)
             if food_state and food_state not in ALLOWED_FOOD_STATES:
                 food_state = ""
+            for _word, _state in (("مشوي", "مشوي"), ("مسگوف", "مشوي"), ("تكة", "مشوي"), ("كباب", "مشوي"),
+                                  ("مسلوق", "مسلوق"), ("مقلي", "مقلي")):
+                if _word in (name_for_check or "") and _state in ALLOWED_FOOD_STATES and food_state in ("", "مطبوخ"):
+                    food_state = _state
+                    break
 
             name_for_check = food.name if food else custom_name
             alt_text = str(it.get("alternative_text") or "")[:255]
             instructions = str(it.get("instructions") or "")[:255]
+            if instructions.strip() == (name_for_check or "").strip():
+                instructions = ""
 
             if _text_matches_any(name_for_check, allergens) or _text_matches_any(alt_text, allergens):
                 errors.append(f"صنف يحتوي على مادة ضمن حساسيات المريض المسجّلة: {name_for_check}")
@@ -325,6 +332,20 @@ def validate_proposal(
     # Custom items (is_custom — no catalogue nutrition) are left exactly
     # as the AI wrote them and excluded from the scaling factor itself,
     # same as they're already excluded from daily_totals above.
+    # Balance protein/carbs/fat per day before the calorie scaling below.
+    from .macro_balance import balance_macros, round_quantity
+    balance_macros(normalized_meals, foods_by_id, targets)
+    daily_totals = {}
+    for meal in normalized_meals:
+        day_totals = daily_totals.setdefault(meal["day_number"], {"calories": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0})
+        for it in meal["items"]:
+            if it["is_custom"]:
+                continue
+            food = foods_by_id[it["food_id"]]
+            for key, attr in (("calories", "calories_per_unit"), ("protein", "protein_per_unit"),
+                              ("carbs", "carbs_per_unit"), ("fat", "fat_per_unit")):
+                day_totals[key] += getattr(food, attr) * it["quantity"]
+
     calorie_target_for_scaling = targets.get("calories") or 0
     if calorie_target_for_scaling:
         meals_by_day = {}
@@ -336,12 +357,12 @@ def validate_proposal(
                 continue  # only custom items (or none) that day — nothing to scale
             scale = calorie_target_for_scaling / day_calories
             if abs(scale - 1) < 0.01:
-                continue  # already essentially on target — don't perturb needlessly
+                scale = 1.0  # already on target; still round below
             for meal in day_meals:
                 for item in meal["items"]:
                     if item["is_custom"]:
                         continue
-                    item["quantity"] = round(min(item["quantity"] * scale, MAX_ITEM_QUANTITY), 1)
+                    item["quantity"] = round_quantity(min(item["quantity"] * scale, MAX_ITEM_QUANTITY), item["unit"])
             recomputed = {"calories": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0}
             for meal in day_meals:
                 for item in meal["items"]:

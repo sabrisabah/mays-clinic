@@ -79,11 +79,31 @@ def _extract_json_text(text: str) -> str:
 # Gentle, non-binding variety hints so parallel batches (which cannot see each
 # other) do not all pick the same protein source.
 _VARIETY_HINTS = [
-    "ركّز في هذه الأيام على الدجاج والبيض والبقوليات",
-    "ركّز في هذه الأيام على السمك والمأكولات البحرية والبقوليات",
-    "ركّز في هذه الأيام على اللحم الأحمر قليل الدسم ومنتجات الألبان",
-    "ركّز في هذه الأيام على الدجاج المشوي والخضار والحبوب الكاملة (الخالية من الغلوتين إن لزم)",
+    "نوّع في هذه الأيام بأطباق الدجاج والبيض",
+    "نوّع في هذه الأيام بأطباق السمچ",
+    "نوّع في هذه الأيام بأطباق اللحم الهبرة",
+    "نوّع في هذه الأيام بأطباق الدجاج المشوي والخضرة",
 ]
+
+# Warning lines that only describe the request mechanics, not the patient.
+_INTERNAL_WARNING_MARKERS = (
+    "days_to_generate", "cycle_length", "variety_hint", "total_cycle", "generation_request",
+    "food_catalogue", "dietary_restrictions", "لا يلزم", "تم توليد الأيام", "كما طُلب", "قاعدة العيادة",
+    "لم يرد أي صنف", "التركيز على",
+)
+MAX_MERGED_WARNINGS = 6
+
+
+def _clean_warnings(warnings):
+    out = []
+    for w in warnings:
+        w = (w or "").strip()
+        if not w or any(m in w for m in _INTERNAL_WARNING_MARKERS):
+            continue
+        if any(w == x or w in x or x in w for x in out):
+            continue
+        out.append(w)
+    return out[:MAX_MERGED_WARNINGS]
 
 
 def _split_days(total_days, per_call):
@@ -153,9 +173,19 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
             u = res.get("usage") or {}
             in_tok += u.get("input_tokens") or 0
             out_tok += u.get("output_tokens") or 0
+        restrictions = context.get("dietary_restrictions") or {}
+        notes = []
+        if restrictions.get("gluten_free"):
+            notes.append("خالية من الغلوتين")
+        if restrictions.get("ibs_friendly"):
+            notes.append("مراعية للقولون العصبي")
+        summary = f"دورة من {cycle} أيام متنوعة تتكرر طوال مدة الخطة"
+        if notes:
+            summary += "، " + " و".join(notes)
+        summary += "."
         return {
-            "summary": next((r.get("summary") for r in results if r.get("summary")), ""),
-            "warnings": warnings,
+            "summary": summary,
+            "warnings": _clean_warnings(warnings),
             "meals": meals,
             "usage": {"input_tokens": in_tok, "output_tokens": out_tok},
         }
