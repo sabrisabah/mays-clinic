@@ -31,4 +31,8 @@ def get_nutrition_ai_provider():
         from .openai_provider import OpenAINutritionAIProvider
         return OpenAINutritionAIProvider()
 
+    if provider_name == "anthropic":
+        from .anthropic_provider import AnthropicNutritionAIProvider
+        return AnthropicNutritionAIProvider()
+
     raise NutritionAIError(f"مزوّد الذكاء الاصطناعي غير مدعوم: {provider_name or '(غير محدد)'}", category="unsupported_provider")
