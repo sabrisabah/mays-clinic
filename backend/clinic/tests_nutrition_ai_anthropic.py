@@ -70,7 +70,9 @@ class AnthropicProviderOfflineTests(SimpleTestCase):
 
     def test_scaled_limits_grow_with_cycle_and_stay_capped(self):
         timeout, max_tokens = _scaled_limits(1, 60, 6000)
-        self.assertEqual((timeout, max_tokens), (60, 6000))
+        self.assertEqual((timeout, max_tokens), (60, 4500))
+        t3, m3 = _scaled_limits(3, 60, 6000)
+        self.assertGreater(m3, max_tokens)
         timeout, max_tokens = _scaled_limits(7, 60, 6000)
         self.assertLessEqual(timeout, 80)
         self.assertLessEqual(max_tokens, 20000)
@@ -105,6 +107,22 @@ class AnthropicProviderOfflineTests(SimpleTestCase):
         with self.assertRaises(NutritionAIError) as cm:
             self.provider.generate_plan(_ctx())
         self.assertEqual(cm.exception.category, "malformed_response")
+
+    @mock.patch(PATCH_POST)
+    def test_truncated_then_ok_is_retried_once(self, post):
+        good = _fake_response(200, _ok_body('{"summary":"ok","warnings":[],"meals":[]}'))
+        cut = _fake_response(200, _ok_body('{"summary": "', stop_reason="max_tokens"))
+        post.side_effect = [cut, good]
+        self.assertEqual(self.provider.generate_plan(_ctx())["summary"], "ok")
+        self.assertEqual(post.call_count, 2)
+
+    @mock.patch(PATCH_POST)
+    def test_truncated_twice_gives_up_after_one_retry(self, post):
+        cut = _fake_response(200, _ok_body('{"summary": "', stop_reason="max_tokens"))
+        post.side_effect = [cut, cut, cut]
+        with self.assertRaises(NutritionAIError):
+            self.provider.generate_plan(_ctx())
+        self.assertEqual(post.call_count, 2)
 
     @mock.patch(PATCH_POST)
     def test_invalid_json_is_malformed(self, post):

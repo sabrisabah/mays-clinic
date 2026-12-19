@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -36,7 +37,11 @@ def _scaled_limits(cycle_length_days, base_timeout, base_max_tokens):
     """Multi-day cycles produce proportionally more output, so scale the
     output budget and timeout with cycle length. Capped below gunicorn's
     worker timeout (90s in railway.toml/Procfile)."""
-    max_tokens = min(20000, base_max_tokens * cycle_length_days)
+    try:
+        per_day = max(1000, int(os.environ.get("NUTRITION_AI_TOKENS_PER_DAY", "3500")))
+    except ValueError:
+        per_day = 3500
+    max_tokens = min(20000, per_day * cycle_length_days + 1000)
     timeout = min(80, base_timeout + 10 * (cycle_length_days - 1))
     return timeout, max_tokens
 
@@ -140,6 +145,20 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
         }
 
     def _call_once(self, context: dict) -> dict:
+        """One request, with a single quick retry when the model's output was
+        cut off or unparseable (an occasional runaway generation). The retry
+        is skipped when the first attempt already used too much of the
+        90s gunicorn budget."""
+        started = time.monotonic()
+        try:
+            return self._request_once(context)
+        except NutritionAIError as exc:
+            if exc.category == "malformed_response" and (time.monotonic() - started) < 35:
+                logger.warning("anthropic nutrition: retrying once after malformed/truncated response")
+                return self._request_once(context)
+            raise
+
+    def _request_once(self, context: dict) -> dict:
         api_key = _resolve_api_key()
         if not api_key:
             raise NutritionAIError("لم يتم إعداد مفتاح خدمة الذكاء الاصطناعي على الخادم", category="not_configured")
@@ -195,8 +214,9 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
         # Output cut off at max_tokens means the JSON is incomplete. Say so
         # explicitly rather than letting the JSON parser fail with a vague error.
         if envelope.get("stop_reason") == "max_tokens":
-            logger.warning("anthropic nutrition output truncated: output_tokens=%s max_tokens=%s days=%s model=%s",
-                           (envelope.get("usage") or {}).get("output_tokens"), max_tokens, cycle_length_days, model)
+            _txt = "".join(b.get("text", "") for b in (envelope.get("content") or []) if isinstance(b, dict))
+            logger.warning("anthropic nutrition output truncated: output_tokens=%s max_tokens=%s days=%s model=%s tail=%r",
+                           (envelope.get("usage") or {}).get("output_tokens"), max_tokens, cycle_length_days, model, _txt[-300:])
             raise NutritionAIError("المقترح طويل جداً ولم يكتمل — جرّب عدداً أقل من الوجبات أو أياماً أقل", category="malformed_response")
 
         try:
