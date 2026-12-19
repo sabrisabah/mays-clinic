@@ -50,6 +50,22 @@ def _resolve_api_key() -> str:
     return (getattr(settings, "ANTHROPIC_API_KEY", "") or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
 
 
+def _thinking_settings(model: str) -> dict:
+    """Turn off (or minimise) the model's hidden thinking. Newer Claude models
+    think by default, and on this long prompt that thinking consumed the whole
+    max_tokens budget before any JSON was written (output_tokens == max_tokens,
+    empty text). Haiku 5.5 accepts thinking=disabled at effort high or below;
+    Sonnet 5.5 rejects "disabled" but "between_tools" turns up-front thinking
+    off; other models just get low effort."""
+    m = (model or "").lower()
+    settings_ = {"output_config": {"effort": os.environ.get("ANTHROPIC_EFFORT", "low")}}
+    if "haiku-5" in m:
+        settings_["thinking"] = {"type": "disabled"}
+    elif "sonnet-5-5" in m:
+        settings_["thinking"] = {"type": "between_tools"}
+    return settings_
+
+
 def _extract_json_text(text: str) -> str:
     """Claude usually returns bare JSON when told to, but tolerate a
     ```json fence or stray whitespace around it."""
@@ -174,6 +190,7 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
             "model": model,
             "max_tokens": max_tokens,
             "system": SYSTEM_PROMPT,
+            **_thinking_settings(model),
             "messages": [
                 {"role": "user", "content": build_user_message(context)},
             ],
@@ -190,6 +207,17 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
             raise NutritionAIError("انتهت مهلة الاتصال بخدمة الذكاء الاصطناعي — حاول مرة أخرى", category="timeout")
         except requests.RequestException:
             raise NutritionAIError("تعذر الاتصال بخدمة الذكاء الاصطناعي — حاول مرة أخرى لاحقاً", category="network_error")
+
+        if resp.status_code == 400 and ("thinking" in payload or "output_config" in payload):
+            logger.warning("anthropic nutrition: 400 with thinking/effort settings, retrying without them")
+            payload.pop("thinking", None)
+            payload.pop("output_config", None)
+            try:
+                resp = requests.post(ANTHROPIC_MESSAGES_URL, json=payload, headers=headers, timeout=timeout)
+            except requests.Timeout:
+                raise NutritionAIError("انتهت مهلة الاتصال بخدمة الذكاء الاصطناعي — حاول مرة أخرى", category="timeout")
+            except requests.RequestException:
+                raise NutritionAIError("تعذر الاتصال بخدمة الذكاء الاصطناعي — حاول مرة أخرى لاحقاً", category="network_error")
 
         if len(resp.content or b"") > MAX_RESPONSE_BYTES:
             raise NutritionAIError("استجابة خدمة الذكاء الاصطناعي أكبر من الحد المسموح", category="response_too_large")

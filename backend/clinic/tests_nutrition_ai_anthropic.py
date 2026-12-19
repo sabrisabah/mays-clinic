@@ -96,6 +96,23 @@ class AnthropicProviderOfflineTests(SimpleTestCase):
         self.assertTrue(kwargs["json"]["system"])
         self.assertEqual(kwargs["json"]["messages"][0]["role"], "user")
 
+    def test_thinking_turned_off_per_model(self):
+        from clinic.services.nutrition_ai.anthropic_provider import _thinking_settings
+        self.assertEqual(_thinking_settings("claude-haiku-5-5")["thinking"], {"type": "disabled"})
+        self.assertEqual(_thinking_settings("claude-sonnet-5-5")["thinking"], {"type": "between_tools"})
+        self.assertNotIn("thinking", _thinking_settings("claude-opus-5-5"))
+        self.assertEqual(_thinking_settings("claude-opus-5-5")["output_config"]["effort"], "low")
+
+    @mock.patch(PATCH_POST)
+    def test_400_on_thinking_falls_back_without_it(self, post):
+        bad = _fake_response(400, {"error": {"type": "invalid_request_error"}})
+        good = _fake_response(200, _ok_body('{"summary":"ok","warnings":[],"meals":[]}'))
+        post.side_effect = [bad, good]
+        self.assertEqual(self.provider.generate_plan(_ctx())["summary"], "ok")
+        second_payload = post.call_args_list[1][1]["json"]
+        self.assertNotIn("thinking", second_payload)
+        self.assertNotIn("output_config", second_payload)
+
     @mock.patch(PATCH_POST)
     def test_fenced_json_is_accepted(self, post):
         post.return_value = _fake_response(200, _ok_body('```json\n{"summary":"x","warnings":[],"meals":[]}\n```'))
