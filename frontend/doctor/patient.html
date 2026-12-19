@@ -1238,6 +1238,10 @@
         </select>
         <small id="aiStyleHint" style="display:none; color:var(--muted);">🔹 مقترح تلقائياً حسب السياق السريري للمريضة/المريض (التاريخ الطبي، الحساسية الغذائية، الهدف العلاجي، العمر) — يمكنك تغييره بحرية.</small>
       </div>
+      <div class="field"><label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" id="ai_gluten_free"> <span>🌾 خالية من الغلوتين (حساسية القمح/السيلياك)</span>
+        </label>
+      </div>
       <div class="field"><label>تعليمات إضافية للطبيب (اختياري)</label>
         <textarea id="ai_doctor_instructions" placeholder="أي توجيهات إضافية تريدين مراعاتها في الاقتراح..." maxlength="1000"></textarea>
       </div>
@@ -2602,6 +2606,7 @@ function aiOpenInstructionsModal() {
   document.getElementById("ai_style").value = suggestedStyle;
   document.getElementById("aiStyleHint").style.display = suggestedStyle ? "" : "none";
   document.getElementById("ai_doctor_instructions").value = "";
+  document.getElementById("ai_gluten_free").checked = false;
   hideMsg(document.getElementById("aiSuggestMsg"));
   document.getElementById("aiLoadingWrap").style.display = "none";
   document.getElementById("aiGenerateSubmitBtn").disabled = false;
@@ -2677,6 +2682,7 @@ document.getElementById("aiGenerateSubmitBtn").addEventListener("click", () => {
     num_meals: parseInt(document.getElementById("ai_num_meals").value, 10) || 3,
     style: document.getElementById("ai_style").value.trim(),
     doctor_instructions: document.getElementById("ai_doctor_instructions").value.trim(),
+    gluten_free: document.getElementById("ai_gluten_free").checked,
   });
 });
 document.getElementById("aiPreviewRegenerateBtn").addEventListener("click", () => {

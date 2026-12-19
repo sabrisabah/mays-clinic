@@ -49,6 +49,7 @@ from .utils import (
 from .credentials import send_new_patient_credentials
 from . import serializers as sz
 from .services.nutrition_ai import get_nutrition_ai_provider
+from .services.nutrition_ai.dietary import is_gluten_food_name, gluten_terms_as_allergy_text
 from .services.nutrition_ai.base import NutritionAIError
 from .services.nutrition_ai.context import build_ai_context, compute_cycle_length_days
 from .services.nutrition_ai.validators import validate_proposal
@@ -669,10 +670,12 @@ class NutritionPlanAISuggestView(APIView):
         cycle_length_days = compute_cycle_length_days(plan.duration_value, plan.duration_unit)
 
         active_foods = list(Food.objects.filter(is_active=True))
+        gluten_free = bool(opts.get("gluten_free"))
+        catalogue_foods = [f for f in active_foods if not is_gluten_food_name(f.name)] if gluten_free else active_foods
         context = build_ai_context(
             patient, plan,
             num_meals=num_meals, style=opts.get("style", ""), doctor_instructions=opts.get("doctor_instructions", ""),
-            foods_queryset=active_foods, cycle_length_days=cycle_length_days,
+            foods_queryset=catalogue_foods, cycle_length_days=cycle_length_days, gluten_free=gluten_free,
         )
 
         foods_by_id = {f.id: f for f in active_foods}
@@ -721,7 +724,7 @@ class NutritionPlanAISuggestView(APIView):
             usage = raw.get("usage") or {}
             proposal, warnings, errors = validate_proposal(
                 raw, foods_by_id=foods_by_id, targets=_nutrition_ai_plan_targets(plan),
-                allergy_text=assessment.food_allergy if assessment else "",
+                allergy_text=((assessment.food_allergy if assessment else "") or "") + ("، " + gluten_terms_as_allergy_text() if gluten_free else ""),
                 disliked_text=assessment.disliked_foods if assessment else "",
                 max_meals=settings.NUTRITION_AI_MAX_MEALS, max_items_per_meal=settings.NUTRITION_AI_MAX_ITEMS_PER_MEAL,
                 calorie_tolerance_pct=settings.NUTRITION_AI_CALORIE_TOLERANCE_PCT,

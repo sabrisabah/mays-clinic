@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from django.conf import settings
@@ -54,10 +55,85 @@ def _extract_json_text(text: str) -> str:
     return text
 
 
+# Gentle, non-binding variety hints so parallel batches (which cannot see each
+# other) do not all pick the same protein source.
+_VARIETY_HINTS = [
+    "ركّز في هذه الأيام على الدجاج والبيض والبقوليات",
+    "ركّز في هذه الأيام على السمك والمأكولات البحرية والبقوليات",
+    "ركّز في هذه الأيام على اللحم الأحمر قليل الدسم ومنتجات الألبان",
+    "ركّز في هذه الأيام على الدجاج المشوي والخضار والحبوب الكاملة (الخالية من الغلوتين إن لزم)",
+]
+
+
+def _split_days(total_days, per_call):
+    """Split 1..total_days into the fewest balanced chunks of <= per_call days.
+    7 days with per_call=3 -> [[1,2,3],[4,5],[6,7]]."""
+    n_chunks = -(-total_days // per_call)
+    base, extra = divmod(total_days, n_chunks)
+    chunks, start = [], 1
+    for i in range(n_chunks):
+        size = base + (1 if i < extra else 0)
+        chunks.append(list(range(start, start + size)))
+        start += size
+    return chunks
+
+
 class AnthropicNutritionAIProvider(NutritionAIProvider):
     name = "anthropic"
 
     def generate_plan(self, context: dict) -> dict:
+        """Short cycles go in one call. A longer cycle is split into day
+        batches generated in PARALLEL (so total wall time ~= one batch, which
+        keeps it under the 90s gunicorn limit), then merged into one proposal
+        that the normal validator checks as a whole."""
+        gen = context.get("generation_request") or {}
+        cycle = int(gen.get("cycle_length_days", 1) or 1)
+        try:
+            per_call = max(1, int(os.environ.get("NUTRITION_AI_DAYS_PER_CALL", "3")))
+        except ValueError:
+            per_call = 3
+        if cycle <= per_call:
+            return self._call_once(context)
+
+        chunks = _split_days(cycle, per_call)
+        contexts = []
+        for i, days in enumerate(chunks):
+            ctx = dict(context)
+            g = dict(gen)
+            g["days_to_generate"] = days
+            g["variety_hint"] = _VARIETY_HINTS[i % len(_VARIETY_HINTS)]
+            ctx["generation_request"] = g
+            contexts.append(ctx)
+
+        with ThreadPoolExecutor(max_workers=len(contexts)) as pool:
+            futures = [pool.submit(self._call_once, c) for c in contexts]
+            results = [f.result() for f in futures]  # re-raises NutritionAIError
+
+        meals, warnings = [], []
+        in_tok = out_tok = 0
+        for days, res in zip(chunks, results):
+            wanted = set(days)
+            for m in res.get("meals") or []:
+                try:
+                    d = int(m.get("day_number", 0))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if d in wanted:  # drop any day the batch was not asked for
+                    meals.append(m)
+            for w in res.get("warnings") or []:
+                if w not in warnings:
+                    warnings.append(w)
+            u = res.get("usage") or {}
+            in_tok += u.get("input_tokens") or 0
+            out_tok += u.get("output_tokens") or 0
+        return {
+            "summary": next((r.get("summary") for r in results if r.get("summary")), ""),
+            "warnings": warnings,
+            "meals": meals,
+            "usage": {"input_tokens": in_tok, "output_tokens": out_tok},
+        }
+
+    def _call_once(self, context: dict) -> dict:
         api_key = _resolve_api_key()
         if not api_key:
             raise NutritionAIError("لم يتم إعداد مفتاح خدمة الذكاء الاصطناعي على الخادم", category="not_configured")
@@ -65,7 +141,8 @@ class AnthropicNutritionAIProvider(NutritionAIProvider):
         model = (os.environ.get("ANTHROPIC_NUTRITION_MODEL", "") or DEFAULT_MODEL).strip()
         base_timeout = getattr(settings, "NUTRITION_AI_TIMEOUT_SECONDS", 60)
         base_max_tokens = getattr(settings, "NUTRITION_AI_MAX_OUTPUT_TOKENS", 6000)
-        cycle_length_days = (context.get("generation_request") or {}).get("cycle_length_days", 1)
+        gen_req = context.get("generation_request") or {}
+        cycle_length_days = len(gen_req.get("days_to_generate") or []) or gen_req.get("cycle_length_days", 1)
         timeout, max_tokens = _scaled_limits(cycle_length_days, base_timeout, base_max_tokens)
 
         payload = {

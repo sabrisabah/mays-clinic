@@ -393,6 +393,7 @@ class NutritionAISuggestRequestSerializer(serializers.Serializer):
     num_meals = serializers.IntegerField(min_value=1, max_value=10, default=5)
     style = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
     doctor_instructions = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+    gluten_free = serializers.BooleanField(required=False, default=False)
 
 
 class NutritionAIApplyRequestSerializer(serializers.Serializer):

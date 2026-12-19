@@ -147,6 +147,71 @@ class AnthropicProviderOfflineTests(SimpleTestCase):
         self.assertIsInstance(get_nutrition_ai_provider(), AnthropicNutritionAIProvider)
 
 
+from clinic.services.nutrition_ai.anthropic_provider import _split_days
+from clinic.services.nutrition_ai.dietary import is_gluten_food_name, gluten_terms_as_allergy_text
+
+
+class DayBatchingTests(SimpleTestCase):
+    def test_split_days_is_balanced_and_complete(self):
+        self.assertEqual(_split_days(7, 3), [[1, 2, 3], [4, 5], [6, 7]])
+        self.assertEqual(_split_days(3, 3), [[1, 2, 3]])
+        self.assertEqual(_split_days(5, 2), [[1, 2], [3, 4], [5]])
+        for total in range(1, 15):
+            flat = [d for c in _split_days(total, 3) for d in c]
+            self.assertEqual(flat, list(range(1, total + 1)))
+
+    @override_settings(ANTHROPIC_API_KEY="test-key")
+    @mock.patch(PATCH_POST)
+    def test_seven_day_cycle_is_split_and_merged(self, post):
+        def fake_post(url, json=None, headers=None, timeout=None):
+            ctx = __import__("json").loads(json["messages"][0]["content"])
+            days = ctx["generation_request"]["days_to_generate"]
+            meals = [{"day_number": d, "meal_type": "فطور", "order": 0, "items": []} for d in days]
+            # a stray day outside the batch must be dropped by the merge
+            meals.append({"day_number": 99, "meal_type": "غداء", "order": 1, "items": []})
+            body = _ok_body(__import__("json").dumps({"summary": "s", "warnings": ["w"], "meals": meals}, ensure_ascii=False),
+                            input_tokens=100, output_tokens=50)
+            return _fake_response(200, body)
+        post.side_effect = fake_post
+        result = AnthropicNutritionAIProvider().generate_plan(_ctx(cycle_days=7))
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(sorted(m["day_number"] for m in result["meals"]), [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(result["warnings"], ["w"])
+        self.assertEqual(result["usage"], {"input_tokens": 300, "output_tokens": 150})
+
+    @override_settings(ANTHROPIC_API_KEY="test-key")
+    @mock.patch(PATCH_POST)
+    def test_one_failed_batch_fails_whole_request(self, post):
+        post.side_effect = requests.Timeout()
+        with self.assertRaises(NutritionAIError) as cm:
+            AnthropicNutritionAIProvider().generate_plan(_ctx(cycle_days=7))
+        self.assertEqual(cm.exception.category, "timeout")
+
+
+class GlutenFreeTests(SimpleTestCase):
+    def test_gluten_foods_detected(self):
+        for name in ["خبز عراقي (صمون)", "خبز أسمر", "شعيرية بالحليب", "كبة مقلية", "كليجة",
+                     "فتة (حمص وخبز ولبن)", "خبز رقاق (تنور)", "معكرونة"]:
+            self.assertTrue(is_gluten_food_name(name), name)
+
+    def test_safe_foods_not_flagged(self):
+        for name in ["طحينة", "تمن مع مرقة باميا", "بيض مسلوق", "حمص مطبوخ", "كباب عراقي مشوي",
+                     "سمك مسگوف", "عدس مطبوخ", "أرز مطبوخ", "بطاطا مسلوقة", "لبن (زبادي)"]:
+            self.assertFalse(is_gluten_food_name(name), name)
+
+    def test_validator_rejects_gluten_when_terms_added_as_allergy(self):
+        foods = [SimpleNamespace(id=1, name="خبز توست أبيض", unit="غم", calories_per_unit=2.6, protein_per_unit=0.09,
+                                 carbs_per_unit=0.5, fat_per_unit=0.03, category="", is_active=True)]
+        raw = {"summary": "x", "warnings": [], "meals": [{
+            "day_number": 1, "meal_type": "فطور", "order": 0,
+            "items": [{"food_id": 1, "custom_food_name": "", "quantity": 100, "unit": "غم"}]}]}
+        _, _, errors = validate_proposal(
+            raw, foods_by_id={1: foods[0]}, targets={"calories": 260, "protein": 9, "carbs": 50, "fat": 3},
+            allergy_text="، " + gluten_terms_as_allergy_text(), disliked_text="", max_meals=10,
+            max_items_per_meal=15, calorie_tolerance_pct=10, macro_tolerance_pct=15, cycle_length_days=1)
+        self.assertTrue(errors, "validator should reject a gluten food when gluten_free is on")
+
+
 def _synthetic_foods():
     # Approximate per-gram / per-unit values for a test catalogue only.
     rows = [

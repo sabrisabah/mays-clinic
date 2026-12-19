@@ -38,7 +38,15 @@ def _duration_total_days_approx(duration_value, duration_unit):
 # cycle it belongs to (see Meal.day_number). Shorter durations (under a
 # week) get exactly that many distinct days instead, since a longer cycle
 # than the plan itself makes no sense.
-MAX_CYCLE_LENGTH_DAYS = 7
+import os as _os
+
+# Tunable from the server environment (NUTRITION_AI_MAX_CYCLE_DAYS) so the
+# cycle length can be lowered if a provider is too slow to write that many
+# distinct days within the request timeout. Clamped to 1..7.
+try:
+    MAX_CYCLE_LENGTH_DAYS = max(1, min(7, int(_os.environ.get("NUTRITION_AI_MAX_CYCLE_DAYS", "7"))))
+except ValueError:
+    MAX_CYCLE_LENGTH_DAYS = 7
 
 
 def compute_cycle_length_days(duration_value, duration_unit):
@@ -46,7 +54,7 @@ def compute_cycle_length_days(duration_value, duration_unit):
     return max(1, min(MAX_CYCLE_LENGTH_DAYS, total_days or 1))
 
 
-def build_ai_context(patient, plan, *, num_meals, style, doctor_instructions, foods_queryset, cycle_length_days=1):
+def build_ai_context(patient, plan, *, num_meals, style, doctor_instructions, foods_queryset, cycle_length_days=1, gluten_free=False):
     """patient: clinic.models.Patient: plan: clinic.models.NutritionPlan
     (already confirmed Draft + belonging to patient by the caller).
     foods_queryset: active Food rows to offer as the catalogue.
@@ -141,6 +149,7 @@ def build_ai_context(patient, plan, *, num_meals, style, doctor_instructions, fo
         # Compact catalogue — only what's needed to pick foods + compute
         # nutrition server-side afterward. food_id here is a Food catalogue
         # ID, not anything that identifies the patient.
+        "dietary_restrictions": {"gluten_free": bool(gluten_free)},
         "food_catalogue": [
             {
                 "food_id": f.id,
